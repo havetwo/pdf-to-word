@@ -658,7 +658,7 @@
   <main class="container">
     <header class="header">
       <div>
-        <h1>PDF 轉 Word 轉換器 <span style="font-size:0.72rem;font-weight:600;padding:2px 7px;border-radius:999px;background:#eff6ff;color:#2563eb;border:1px solid #bfdbfe;vertical-align:middle;">v4.1 最新模型版</span></h1>
+        <h1>PDF 轉 Word 轉換器 <span style="font-size:0.72rem;font-weight:600;padding:2px 7px;border-radius:999px;background:#eff6ff;color:#2563eb;border:1px solid #bfdbfe;vertical-align:middle;">v4.2 智慧精準版</span></h1>
         <p>上傳 PDF 檔案，即時轉換為可編輯的 <code class="code-tag">.docx</code> 文件並下載</p>
       </div>
       <div class="privacy-badge">
@@ -762,6 +762,14 @@
             <option value="Times New Roman">Times New Roman</option>
           </select>
         </label>
+        <label class="opt-select-wrap">
+          <span style="flex-shrink:0;">底圖處理：</span>
+          <select id="opt-bg-mode" class="opt-select">
+            <option value="auto" selected>AI 自動判斷（有圖表留底圖・純文字轉白底）</option>
+            <option value="keep">保留原圖底圖＋自動貼齊去字</option>
+            <option value="white">純白底輸出（0% 殘影・最清爽）</option>
+          </select>
+        </label>
         <label class="opt-check">
           <input id="opt-page-breaks" type="checkbox" checked />
           <span>保留原文件分頁符號</span>
@@ -855,6 +863,7 @@
           </div>
           <div class="compare-toolbar-group">
             <button id="btn-add-box" type="button" class="btn btn-secondary btn-sm">＋ 新增文字方塊</button>
+            <button id="btn-toggle-page-bg" type="button" class="btn btn-secondary btn-sm" title="切換本頁是否保留原圖底圖或使用純白底">本頁底圖：AI 自動</button>
             <button id="btn-unify-font" type="button" class="btn btn-secondary btn-sm" title="將本頁所有內文方塊統一成一致字級與非粗體">統一本頁字體大小</button>
           </div>
         </div>
@@ -2215,8 +2224,9 @@
       "2. Keep each continuous visual line as ONE block. Do NOT split a continuous sentence into pieces, and do NOT merge separate left/right columns into one block.",
       "3. Do NOT transcribe ink stamps/seals (like 騎縫章) or pure graphic/border lines so diagrams and stamps remain intact.",
       "4. For each block, return box_2d as [ymin, xmin, ymax, xmax] normalized to integers from 0 to 1000 relative to the full page image dimensions.",
-      "5. Return ONLY a valid JSON object matching this exact schema (no markdown fences, no commentary):",
-      '{"blocks":[{"text":"string","box_2d":[ymin,xmin,ymax,xmax],"bold":false,"type":"h1|h2|h3|paragraph"}]}'
+      "5. Also set has_graphics to true ONLY if the page contains meaningful diagrams, wiring schematics, photos, bordered tables, or colored/dark header bars that should stay in the background. Set has_graphics to false if the page is primarily a text document (such as an official letter 公文, memo, contract, or article, even if it has minor scan margins or binding lines).",
+      "6. Return ONLY a valid JSON object matching this exact schema (no markdown fences, no commentary):",
+      '{"has_graphics":false,"blocks":[{"text":"string","box_2d":[ymin,xmin,ymax,xmax],"bold":false,"type":"h1|h2|h3|paragraph"}]}'
     ].join("\n");
 
     function sampleBoxColors(ctx, x0, y0, x1, y1, canvasW, canvasH) {
@@ -2257,7 +2267,77 @@
       return {
         bgCss: "rgb(" + bgR + "," + bgG + "," + bgB + ")",
         textHex: isDarkBg ? "FFFFFF" : "000000",
-        isDarkBg
+        isDarkBg,
+        bgLum: lum
+      };
+    }
+
+    // Snap AI bounding box horizontally to actual text ink pixels (eliminates 1-char offset residue!)
+    function snapBoxToInk(ctx, x0, y0, x1, y1, bgLum, canvasW, canvasH) {
+      const h = Math.max(8, y1 - y0);
+      const padLeft = Math.min(Math.round(h * 1.85), 76);
+      const padRight = Math.min(Math.round(h * 1.45), 60);
+      const scanX0 = Math.max(0, Math.floor(x0) - padLeft);
+      const scanX1 = Math.min(canvasW - 1, Math.ceil(x1) + padRight);
+      const scanY0 = Math.max(0, Math.floor(y0 + h * 0.1));
+      const scanY1 = Math.min(canvasH - 1, Math.ceil(y1 - h * 0.1));
+      const sw = scanX1 - scanX0 + 1;
+      const sh = scanY1 - scanY0 + 1;
+      if (sw < 4 || sh < 4) return { x0, y0, x1, y1 };
+
+      const data = ctx.getImageData(scanX0, scanY0, sw, sh).data;
+      const colInk = new Uint16Array(sw);
+      for (let x = 0; x < sw; x++) {
+        let count = 0;
+        for (let y = 0; y < sh; y++) {
+          const idx = (y * sw + x) * 4;
+          const lum = 0.299 * data[idx] + 0.587 * data[idx + 1] + 0.114 * data[idx + 2];
+          if (Math.abs(lum - bgLum) > 42) count++;
+        }
+        colInk[x] = count;
+      }
+
+      // A column has text ink if at least 1px contrasts with bg, and is NOT a solid full-height border line (>92% solid)
+      const isTextCol = (c) => colInk[c] >= 1 && colInk[c] < sh * 0.92;
+      const isBorderCol = (c) => colInk[c] >= sh * 0.92;
+
+      const relX0 = Math.max(0, Math.min(sw - 1, Math.round(x0) - scanX0));
+      const relX1 = Math.max(0, Math.min(sw - 1, Math.round(x1) - scanX0));
+      const maxGap = Math.max(4, Math.round(h * 0.62));
+
+      // Scan leftward from relX0 to catch any shifted leading character (like 條/有/事/民)
+      let bestLeft = relX0;
+      let gap = 0;
+      for (let c = relX0; c >= 0; c--) {
+        if (isBorderCol(c)) break;
+        if (isTextCol(c)) {
+          bestLeft = c;
+          gap = 0;
+        } else {
+          gap++;
+          if (gap > maxGap) break;
+        }
+      }
+
+      // Scan rightward from relX1 to catch any clipped trailing character/punctuation
+      let bestRight = relX1;
+      gap = 0;
+      for (let c = relX1; c < sw; c++) {
+        if (isBorderCol(c)) break;
+        if (isTextCol(c)) {
+          bestRight = c;
+          gap = 0;
+        } else {
+          gap++;
+          if (gap > maxGap) break;
+        }
+      }
+
+      return {
+        x0: Math.max(0, scanX0 + bestLeft - 2),
+        y0,
+        x1: Math.min(canvasW, scanX0 + bestRight + 2),
+        y1
       };
     }
 
@@ -2523,6 +2603,9 @@
 
         const aiResult = await callAIVisionAPI(options.aiProvider, options.aiModel, options.aiApiKey, base64Jpeg);
         const rawBlocks = Array.isArray(aiResult?.blocks) ? aiResult.blocks : [];
+        const aiHasGraphics = Boolean(aiResult?.has_graphics);
+        const bgMode = options.bgMode || "auto";
+        const keepBg = bgMode === "keep" ? true : bgMode === "white" ? false : aiHasGraphics;
 
         // Convert AI [ymin, xmin, ymax, xmax] (0..1000) into exact PDF coordinates & normalize body font size
         const parsedBoxes = [];
@@ -2549,6 +2632,11 @@
         const flowBlocks = [];
 
         for (const b of parsedBoxes) {
+          const initCol = sampleBoxColors(ctx, b.x0, b.y0, b.x1, b.y1, canvas.width, canvas.height);
+          // Snap box horizontally to true ink pixels to eliminate AI bounding-box offset
+          const snapped = snapBoxToInk(ctx, b.x0, b.y0, b.x1, b.y1, initCol.bgLum, canvas.width, canvas.height);
+          b.x0 = snapped.x0;
+          b.x1 = snapped.x1;
           const col = sampleBoxColors(ctx, b.x0, b.y0, b.x1, b.y1, canvas.width, canvas.height);
           let effHPt = b.hPt;
           if (Math.abs(effHPt - pageBodyHPt) / pageBodyHPt <= 0.28) effHPt = pageBodyHPt;
@@ -2615,7 +2703,9 @@
           origCanvas,
           origDataUrl,
           renderScale: scale,
-          usedAi: true
+          usedAi: true,
+          aiHasGraphics,
+          keepBg
         });
       }
 
@@ -2763,7 +2853,7 @@
           const pgHEmu = Math.round(hPt * 12700);
           const runsXml = [];
 
-          if (page.image && page.image.bytes) {
+          if (page.keepBg !== false && page.image && page.image.bytes) {
             const rId = "rId" + (relIdCounter++);
             const fileName = "media/bg_" + page.pageNumber + ".jpg";
             mediaFiles.push({ name: "word/" + fileName, content: page.image.bytes });
@@ -2800,7 +2890,7 @@
             const wEmu = Math.max(127000, Math.round(box.wPt * 12700));
             const hEmu = Math.max(101600, Math.round(box.hPt * 12700));
             const szHalfPt = Math.max(12, Math.min(72, Math.round((box.fontSizePt || 11) * 2)));
-            const colorHex = box.textColor || "000000";
+            const colorHex = (page.keepBg === false && box.textColor === "FFFFFF") ? "000000" : (box.textColor || "000000");
             const boldXml = box.isBold ? "<w:b/><w:bCs/>" : "";
             const tbId = docPrId++;
             const relH = 200 + b;
@@ -2999,6 +3089,7 @@
     const optPageBreaks = document.getElementById("opt-page-breaks");
     const optFont = document.getElementById("opt-font");
     const optMode = document.getElementById("opt-mode");
+    const optBgMode = document.getElementById("opt-bg-mode");
     const aiProviderEl = document.getElementById("ai-provider");
     const aiModelEl = document.getElementById("ai-model");
     const aiCustomModelWrap = document.getElementById("ai-custom-model-wrap");
@@ -3450,6 +3541,7 @@
           buffer,
           {
             mode: optMode.value,
+            bgMode: optBgMode.value,
             aiProvider: aiProviderEl.value,
             aiModel: getSelectedModelId(),
             aiApiKey: aiApiKeyEl.value.trim(),
@@ -3479,7 +3571,11 @@
           showAlert("warning", "已讀取此 PDF，但未偵測到文字內容。此檔案可能為掃描圖片型 PDF（無內嵌文字層），需先進行 OCR 辨識才能轉出可編輯文字。");
           statusText.textContent = "完成（未偵測到文字層）";
         } else {
-          const modeNote = optMode.value === "layout" ? "已保留原圖表排版並轉為可編輯文字方塊。" : "";
+          const whitePages = pages.filter(p => p.keepBg === false).length;
+          const bgPages = pages.length - whitePages;
+          const modeNote = optMode.value === "layout"
+            ? "（AI 判斷：" + (bgPages > 0 ? bgPages + " 頁保留圖表底圖並自動貼齊去字" : "") + (bgPages > 0 && whitePages > 0 ? "、" : "") + (whitePages > 0 ? whitePages + " 頁採純白底零殘影輸出" : "") + "）"
+            : "";
           showAlert("success", "AI 轉換成功（" + getSelectedModelId() + "）！共辨識 " + pages.length + " 頁、" + totalChars.toLocaleString() + " 個字元。" + modeNote + "請於下方左右並排比對校對後點擊下載 Word (.docx)。");
           statusText.textContent = "轉換完成，可立即下載";
         }
@@ -3516,6 +3612,7 @@
     const compareZoomVal = document.getElementById("compare-zoom-val");
     const btnAddBox = document.getElementById("btn-add-box");
     const btnUnifyFont = document.getElementById("btn-unify-font");
+    const btnTogglePageBg = document.getElementById("btn-toggle-page-bg");
     const inspectorBar = document.getElementById("inspector-bar");
     const inspSize = document.getElementById("insp-size");
     const inspBold = document.getElementById("insp-bold");
@@ -3645,7 +3742,8 @@
       stageRight.style.width = dispW + "px";
       stageRight.style.height = dispH + "px";
       stageRight.innerHTML = "";
-      if (page.image && page.image.dataUrl) {
+      btnTogglePageBg.textContent = page.keepBg === false ? "本頁底圖：純白底（點此切換）" : "本頁底圖：保留原圖（點此切換）";
+      if (page.keepBg !== false && page.image && page.image.dataUrl) {
         const imgR = document.createElement("img");
         imgR.src = page.image.dataUrl;
         imgR.alt = "轉換預覽第 " + page.pageNumber + " 頁";
@@ -3665,7 +3763,7 @@
         el.style.fontFamily = "'" + fontFam + "', sans-serif";
         el.style.fontSize = Math.max(6, (box.fontSizePt || 11) * pxPerPt) + "px";
         el.style.fontWeight = box.isBold ? "700" : "400";
-        el.style.color = "#" + (box.textColor || "000000");
+        el.style.color = "#" + ((page.keepBg === false && box.textColor === "FFFFFF") ? "000000" : (box.textColor || "000000"));
         if (box.coverBg !== false && box.source === "manual") {
           el.style.background = box.textColor === "FFFFFF" ? "#4d4d4d" : "#ffffff";
         }
@@ -3818,6 +3916,14 @@
       selectedBoxIdx = page.textBoxes.length - 1;
       refreshRightBgLive(page);
       renderComparePage();
+    });
+
+    btnTogglePageBg.addEventListener("click", () => {
+      const page = convertedPages?.[activePageIdx];
+      if (!page) return;
+      page.keepBg = page.keepBg === false ? true : false;
+      renderComparePage();
+      statusText.textContent = page.keepBg ? "第 " + page.pageNumber + " 頁已切換為保留原圖底圖" : "第 " + page.pageNumber + " 頁已切換為純白底輸出";
     });
 
     btnUnifyFont.addEventListener("click", () => {
