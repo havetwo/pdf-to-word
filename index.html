@@ -658,7 +658,7 @@
   <main class="container">
     <header class="header">
       <div>
-        <h1>PDF 轉 Word 轉換器 <span style="font-size:0.72rem;font-weight:600;padding:2px 7px;border-radius:999px;background:#eff6ff;color:#2563eb;border:1px solid #bfdbfe;vertical-align:middle;">v4.3 自動重試版</span></h1>
+        <h1>PDF 轉 Word 轉換器 <span style="font-size:0.72rem;font-weight:600;padding:2px 7px;border-radius:999px;background:#eff6ff;color:#2563eb;border:1px solid #bfdbfe;vertical-align:middle;">v4.4 穩定防呆版</span></h1>
         <p>上傳 PDF 檔案，即時轉換為可編輯的 <code class="code-tag">.docx</code> 文件並下載</p>
       </div>
       <div class="privacy-badge">
@@ -2351,7 +2351,26 @@
       if (firstBrace !== -1 && lastBrace > firstBrace) {
         s = s.slice(firstBrace, lastBrace + 1);
       }
-      return JSON.parse(s);
+      try {
+        return JSON.parse(s);
+      } catch (parseErr) {
+        // Fallback: recover any complete valid block objects if only one token was corrupted
+        const recovered = [];
+        const objRe = /\{[^{}]*"text"\s*:\s*"((?:[^"\\]|\\.)*)"[^{}]*"box_2d"\s*:\s*\[\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\][^{}]*\}/g;
+        let m;
+        while ((m = objRe.exec(s)) !== null) {
+          try {
+            const txt = JSON.parse("\"" + m[1] + "\"");
+            const bold = /"bold"\s*:\s*true/i.test(m[0]);
+            recovered.push({ text: txt, box_2d: [Number(m[2]), Number(m[3]), Number(m[4]), Number(m[5])], bold, type: "paragraph" });
+          } catch (_) {}
+        }
+        if (recovered.length >= 2) {
+          const hasG = /"has_graphics"\s*:\s*true/i.test(s);
+          return { has_graphics: hasG, blocks: recovered };
+        }
+        throw parseErr;
+      }
     }
 
     async function callAIVisionAPIWithRetry(provider, model, apiKey, base64Jpeg, onRetryStatus) {
@@ -2364,7 +2383,7 @@
           lastErr = err;
           const msg = String(err && err.message ? err.message : err);
           const isPermanentQuota = /limit:\s*0/i.test(msg);
-          const isTransient = !isPermanentQuota && (/\((500|502|503|504|429)\)/.test(msg) || /high demand|overloaded|temporarily|rate limit|Failed to fetch|network/i.test(msg));
+          const isTransient = !isPermanentQuota && (/\((500|502|503|504|429)\)/.test(msg) || /high demand|overloaded|temporarily|rate limit|Failed to fetch|network|not valid JSON|Unexpected token|Unexpected end of JSON|JSON/i.test(msg));
           if (!isTransient || attempt === delays.length) {
             throw err;
           }
@@ -2396,7 +2415,27 @@
             }],
             generationConfig: {
               temperature: 0.1,
-              responseMimeType: "application/json"
+              responseMimeType: "application/json",
+              responseSchema: {
+                type: "OBJECT",
+                properties: {
+                  has_graphics: { type: "BOOLEAN" },
+                  blocks: {
+                    type: "ARRAY",
+                    items: {
+                      type: "OBJECT",
+                      properties: {
+                        text: { type: "STRING" },
+                        box_2d: { type: "ARRAY", items: { type: "INTEGER" } },
+                        bold: { type: "BOOLEAN" },
+                        type: { type: "STRING" }
+                      },
+                      required: ["text", "box_2d"]
+                    }
+                  }
+                },
+                required: ["has_graphics", "blocks"]
+              }
             }
           })
         });
