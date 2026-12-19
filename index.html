@@ -440,7 +440,7 @@
   <main class="container">
     <header class="header">
       <div>
-        <h1>PDF 轉 Word 轉換器 <span style="font-size:0.72rem;font-weight:600;padding:2px 7px;border-radius:999px;background:#eff6ff;color:#2563eb;border:1px solid #bfdbfe;vertical-align:middle;">v2.4</span></h1>
+        <h1>PDF 轉 Word 轉換器 <span style="font-size:0.72rem;font-weight:600;padding:2px 7px;border-radius:999px;background:#eff6ff;color:#2563eb;border:1px solid #bfdbfe;vertical-align:middle;">v2.5</span></h1>
         <p>上傳 PDF 檔案，即時轉換為可編輯的 <code class="code-tag">.docx</code> 文件並下載</p>
       </div>
       <div class="privacy-badge">
@@ -1922,7 +1922,7 @@
         }
       });
       try {
-        await worker.setParameters({ tessedit_pageseg_mode: "11" });
+        await worker.setParameters({ tessedit_pageseg_mode: "3" });
       } catch (_) {}
       cachedOcrWorker = worker;
       cachedOcrLang = lang;
@@ -2139,10 +2139,12 @@
               const hPt = bh / scale;
               const wPt = bw / scale;
               // Reject diagram noise, huge diagram boxes, and low-confidence artifacts
-              if (hPt < 4.5 || hPt > 34 || wPt < 2) continue;
-              if (conf < 28) continue;
-              if (/^[^0-9A-Za-z\u4E00-\u9FFF]+$/.test(txt) && conf < 60) continue;
-              if (txt.length === 1 && !/[0-9A-Za-z\u4E00-\u9FFF]/.test(txt)) continue;
+              const isValidChar = /[0-9A-Za-z\u3000-\u303F\u4E00-\u9FFF\uFF00-\uFFEF(),.:;!?@%\-\/]/.test(txt);
+              if (hPt < 3.5 || hPt > 34 || wPt < 1.5) continue;
+              if (!isValidChar) continue;
+              const isPunctOnly = /^[\u3000-\u303F\uFF00-\uFFEF(),.:;!?\-\/]+$/.test(txt);
+              if (!isPunctOnly && conf < 22) continue;
+              if (isPunctOnly && conf < 15) continue;
 
               const col = sampleBoxColors(ctx, x0, y0, x1, y1, canvas.width, canvas.height);
               validWords.push({
@@ -2165,7 +2167,10 @@
                 const row = rows[i];
                 const minH = Math.min(row.avgH, w.bh);
                 const maxH = Math.max(row.avgH, w.bh);
-                if (Math.abs(row.avgCy - w.cy) <= minH * 0.58 && (minH / maxH) >= 0.52) {
+                const isPunct = /^[\u3000-\u303F\uFF00-\uFFEF(),.:;!?\-\/]+$/.test(w.text);
+                const yTol = isPunct ? maxH * 0.65 : minH * 0.58;
+                const ratioOk = isPunct ? true : (minH / maxH) >= 0.52;
+                if (Math.abs(row.avgCy - w.cy) <= yTol && ratioOk) {
                   row.words.push(w);
                   const n = row.words.length;
                   row.avgCy = (row.avgCy * (n - 1) + w.cy) / n;
@@ -2176,6 +2181,13 @@
               }
               if (!placed) rows.push({ avgCy: w.cy, avgH: w.bh, words: [w] });
             }
+
+            // Compute page-level median body character height (from CJK/alnum words) for consistent font sizing
+            const bodyHeights = validWords
+              .filter(w => /[0-9A-Za-z\u4E00-\u9FFF]/.test(w.text) && w.hPt >= 6 && w.hPt <= 24)
+              .map(w => w.hPt)
+              .sort((a, b) => a - b);
+            const pageBodyHPt = bodyHeights.length ? bodyHeights[Math.floor(bodyHeights.length * 0.5)] : 12;
 
             const ocrRunsForFlow = [];
             const wordsToErase = [];
@@ -2194,7 +2206,7 @@
                   const refH = Math.max(prevW.bh, w.bh);
                   const bgChanged = w.col.isDarkBg !== cur.isDarkBg;
                   // Split into a new box on column gaps or dark/light background transitions
-                  if (gap > refH * 1.55 || bgChanged) {
+                  if (gap > refH * 1.85 || bgChanged) {
                     clusters.push(cur);
                     cur = { words: [w], x0: w.x0, y0: w.y0, x1: w.x1, y1: w.y1, isDarkBg: w.col.isDarkBg };
                   } else {
@@ -2223,13 +2235,23 @@
                 const cleaned = cleanOcrText(text);
                 if (!cleaned) continue;
 
-                // Accurate font size from median word height (not giant merged box height!)
-                const heights = cl.words.map(w => w.hPt).sort((a, b) => a - b);
-                const medianHPt = heights[Math.floor(heights.length / 2)] || 10;
+                // Compute font size from non-punctuation words, snapping near-body lines to uniform pageBodyHPt
+                const nonPunctH = cl.words
+                  .filter(w => /[0-9A-Za-z\u4E00-\u9FFF]/.test(w.text))
+                  .map(w => w.hPt)
+                  .sort((a, b) => a - b);
+                const rawHeights = nonPunctH.length ? nonPunctH : cl.words.map(w => w.hPt).sort((a, b) => a - b);
+                let medianHPt = rawHeights[Math.floor(rawHeights.length / 2)] || pageBodyHPt;
+                // Snap within ±22% of page body height to uniform size; cap single-char outlier bloat
+                if (Math.abs(medianHPt - pageBodyHPt) / pageBodyHPt <= 0.22) {
+                  medianHPt = pageBodyHPt;
+                } else if (cleaned.length <= 2 && medianHPt > pageBodyHPt * 1.45) {
+                  medianHPt = Math.min(medianHPt, pageBodyHPt * 1.35);
+                }
                 const boxWPt = (cl.x1 - cl.x0) / scale;
                 const boxHPt = (cl.y1 - cl.y0) / scale;
 
-                let fontSizePt = Math.max(6.5, Math.min(26, medianHPt * 0.78));
+                let fontSizePt = Math.max(7, Math.min(24, medianHPt * 0.78));
                 // Auto-fit font size only if text would meaningfully exceed original box width
                 let estW = 0;
                 for (let ci = 0; ci < cleaned.length; ci++) {
