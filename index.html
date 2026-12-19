@@ -440,7 +440,7 @@
   <main class="container">
     <header class="header">
       <div>
-        <h1>PDF 轉 Word 轉換器 <span style="font-size:0.72rem;font-weight:600;padding:2px 7px;border-radius:999px;background:#eff6ff;color:#2563eb;border:1px solid #bfdbfe;vertical-align:middle;">v2.3</span></h1>
+        <h1>PDF 轉 Word 轉換器 <span style="font-size:0.72rem;font-weight:600;padding:2px 7px;border-radius:999px;background:#eff6ff;color:#2563eb;border:1px solid #bfdbfe;vertical-align:middle;">v2.4</span></h1>
         <p>上傳 PDF 檔案，即時轉換為可編輯的 <code class="code-tag">.docx</code> 文件並下載</p>
       </div>
       <div class="privacy-badge">
@@ -2140,8 +2140,8 @@
               const wPt = bw / scale;
               // Reject diagram noise, huge diagram boxes, and low-confidence artifacts
               if (hPt < 4.5 || hPt > 34 || wPt < 2) continue;
-              if (conf < 42) continue;
-              if (/^[^0-9A-Za-z\u4E00-\u9FFF]+$/.test(txt) && conf < 72) continue;
+              if (conf < 28) continue;
+              if (/^[^0-9A-Za-z\u4E00-\u9FFF]+$/.test(txt) && conf < 60) continue;
               if (txt.length === 1 && !/[0-9A-Za-z\u4E00-\u9FFF]/.test(txt)) continue;
 
               const col = sampleBoxColors(ctx, x0, y0, x1, y1, canvas.width, canvas.height);
@@ -2229,25 +2229,26 @@
                 const boxWPt = (cl.x1 - cl.x0) / scale;
                 const boxHPt = (cl.y1 - cl.y0) / scale;
 
-                let fontSizePt = Math.max(6.5, Math.min(24, medianHPt * 0.68));
-                // Auto-fit font size so text never overflows or wraps awkwardly in LibreOffice
+                let fontSizePt = Math.max(6.5, Math.min(26, medianHPt * 0.78));
+                // Auto-fit font size only if text would meaningfully exceed original box width
                 let estW = 0;
                 for (let ci = 0; ci < cleaned.length; ci++) {
-                  estW += (isCJK(cleaned[ci]) ? 1.02 : 0.54) * fontSizePt;
+                  estW += (isCJK(cleaned[ci]) ? 1.0 : 0.54) * fontSizePt;
                 }
-                if (estW > boxWPt * 1.08 && boxWPt > 12) {
-                  fontSizePt = Math.max(6, fontSizePt * ((boxWPt * 1.05) / estW));
+                if (estW > boxWPt * 1.12 && boxWPt > 14) {
+                  fontSizePt = Math.max(6, fontSizePt * ((boxWPt * 1.08) / estW));
                   estW = 0;
                   for (let ci = 0; ci < cleaned.length; ci++) {
-                    estW += (isCJK(cleaned[ci]) ? 1.02 : 0.54) * fontSizePt;
+                    estW += (isCJK(cleaned[ci]) ? 1.0 : 0.54) * fontSizePt;
                   }
                 }
 
+                const clCol = sampleBoxColors(ctx, cl.x0, cl.y0, cl.x1, cl.y1, canvas.width, canvas.height);
                 const xPt = cl.x0 / scale;
                 const yPt = Math.max(0, cl.y0 / scale);
-                const finalWPt = Math.min(pageWidthPt - xPt, Math.max(boxWPt * 1.06, estW * 1.08, fontSizePt * 1.6));
-                const finalHPt = Math.max(boxHPt * 1.25, fontSizePt * 1.45);
-                const textColor = cl.isDarkBg ? "FFFFFF" : "000000";
+                const finalWPt = Math.min(pageWidthPt - xPt, Math.max(boxWPt * 1.05, estW * 1.06, fontSizePt * 1.5));
+                const finalHPt = Math.max(boxHPt * 1.2, fontSizePt * 1.38);
+                const textColor = clCol.textHex;
 
                 textBoxes.push({
                   text: cleaned,
@@ -2256,7 +2257,7 @@
                   wPt: finalWPt,
                   hPt: finalHPt,
                   fontSizePt,
-                  isBold: cl.isDarkBg || fontSizePt >= 13.5,
+                  isBold: clCol.isDarkBg || fontSizePt >= 13.5,
                   textColor,
                   source: "ocr"
                 });
@@ -2267,18 +2268,29 @@
                   y: pageHeightPt - yPt - fontSizePt,
                   width: finalWPt,
                   fontSize: fontSizePt,
-                  isBold: cl.isDarkBg || fontSizePt >= 13.5,
+                  isBold: clCol.isDarkBg || fontSizePt >= 13.5,
                   isItalic: false
                 });
 
-                for (const w of cl.words) wordsToErase.push(w);
+                wordsToErase.push({
+                  x0: cl.x0,
+                  y0: cl.y0,
+                  x1: cl.x1,
+                  y1: cl.y1,
+                  bgCss: clCol.bgCss
+                });
               }
             }
 
-            // Erase ONLY tight individual word boxes (never gaps between columns or diagrams!)
-            for (const w of wordsToErase) {
-              ctx.fillStyle = w.col.bgCss;
-              ctx.fillRect(Math.max(0, w.x0 - 1), Math.max(0, w.y0), (w.x1 - w.x0) + 2, Math.max(1, w.y1 - w.y0));
+            // Erase each contiguous text cluster cleanly (with 2px margin) so zero ghost text residue remains!
+            for (const r of wordsToErase) {
+              ctx.fillStyle = r.bgCss;
+              ctx.fillRect(
+                Math.max(0, r.x0 - 2),
+                Math.max(0, r.y0 - 1.5),
+                (r.x1 - r.x0) + 4,
+                Math.max(1, (r.y1 - r.y0) + 3)
+              );
             }
 
             for (const r of ocrRunsForFlow) runs.push(r);
