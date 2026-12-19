@@ -667,7 +667,7 @@
   <main class="container">
     <header class="header">
       <div>
-        <h1>PDF 轉 Word 轉換器 <span style="font-size:0.72rem;font-weight:600;padding:2px 7px;border-radius:999px;background:#eff6ff;color:#2563eb;border:1px solid #bfdbfe;vertical-align:middle;">v4.6 可中斷版</span></h1>
+        <h1>PDF 轉 Word 轉換器 <span style="font-size:0.72rem;font-weight:600;padding:2px 7px;border-radius:999px;background:#eff6ff;color:#2563eb;border:1px solid #bfdbfe;vertical-align:middle;">v4.7 可中斷修復版</span></h1>
         <p>上傳 PDF 檔案，即時轉換為可編輯的 <code class="code-tag">.docx</code> 文件並下載</p>
       </div>
       <div class="privacy-badge">
@@ -3415,11 +3415,9 @@
       fileInput.value = "";
       fileInfo.classList.add("hidden");
       dropzone.classList.remove("hidden");
-      if (currentAbortController) { try { currentAbortController.abort(); } catch (_) {} }
-      currentAbortController = new AbortController();
+      if (currentAbortController) { try { currentAbortController.abort(); } catch (_) {} currentAbortController = null; }
       btnConvert.disabled = true;
-      btnCancel.classList.remove("hidden");
-      btnCancel.disabled = false;
+      btnCancel.classList.add("hidden");
       btnDownload.classList.add("hidden");
       btnCopyWord.classList.add("hidden");
       sandboxNotice.classList.add("hidden");
@@ -3694,7 +3692,11 @@
     btnConvert.addEventListener("click", async () => {
       if (!selectedFile) return;
       hideAlert();
+      if (currentAbortController) { try { currentAbortController.abort(); } catch (_) {} }
+      currentAbortController = new AbortController();
       btnConvert.disabled = true;
+      btnCancel.classList.remove("hidden");
+      btnCancel.disabled = false;
       btnDownload.classList.add("hidden");
       btnCopyWord.classList.add("hidden");
       convertIcon.classList.add("hidden");
