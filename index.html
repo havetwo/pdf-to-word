@@ -440,7 +440,7 @@
   <main class="container">
     <header class="header">
       <div>
-        <h1>PDF 轉 Word 轉換器 <span style="font-size:0.72rem;font-weight:600;padding:2px 7px;border-radius:999px;background:#eff6ff;color:#2563eb;border:1px solid #bfdbfe;vertical-align:middle;">v2.5</span></h1>
+        <h1>PDF 轉 Word 轉換器 <span style="font-size:0.72rem;font-weight:600;padding:2px 7px;border-radius:999px;background:#eff6ff;color:#2563eb;border:1px solid #bfdbfe;vertical-align:middle;">v2.6</span></h1>
         <p>上傳 PDF 檔案，即時轉換為可編輯的 <code class="code-tag">.docx</code> 文件並下載</p>
       </div>
       <div class="privacy-badge">
@@ -2158,55 +2158,77 @@
               });
             }
 
-            // Cluster words into visual rows, then split horizontally whenever gap > 1.55 * medianHeight
-            validWords.sort((a, b) => a.cy - b.cy || a.x0 - b.x0);
-            const rows = [];
-            for (const w of validWords) {
-              let placed = false;
-              for (let i = rows.length - 1; i >= Math.max(0, rows.length - 8); i--) {
-                const row = rows[i];
-                const minH = Math.min(row.avgH, w.bh);
-                const maxH = Math.max(row.avgH, w.bh);
-                const isPunct = /^[\u3000-\u303F\uFF00-\uFFEF(),.:;!?\-\/]+$/.test(w.text);
-                const yTol = isPunct ? maxH * 0.65 : minH * 0.58;
-                const ratioOk = isPunct ? true : (minH / maxH) >= 0.52;
-                if (Math.abs(row.avgCy - w.cy) <= yTol && ratioOk) {
-                  row.words.push(w);
-                  const n = row.words.length;
-                  row.avgCy = (row.avgCy * (n - 1) + w.cy) / n;
-                  row.avgH = (row.avgH * (n - 1) + w.bh) / n;
-                  placed = true;
-                  break;
-                }
-              }
-              if (!placed) rows.push({ avgCy: w.cy, avgH: w.bh, words: [w] });
-            }
-
-            // Compute page-level median body character height (from CJK/alnum words) for consistent font sizing
+            // Compute page-level median body character height (from CJK/alnum words) for uniform font sizing
             const bodyHeights = validWords
               .filter(w => /[0-9A-Za-z\u4E00-\u9FFF]/.test(w.text) && w.hPt >= 6 && w.hPt <= 24)
               .map(w => w.hPt)
               .sort((a, b) => a - b);
             const pageBodyHPt = bodyHeights.length ? bodyHeights[Math.floor(bodyHeights.length * 0.5)] : 12;
 
+            // Cluster words into visual rows using vertical overlap (prevents splitting one line into overlapping boxes!)
+            validWords.sort((a, b) => a.cy - b.cy || a.x0 - b.x0);
+            const rows = [];
+            for (const w of validWords) {
+              let bestRow = null;
+              let bestScore = -1;
+              for (let i = rows.length - 1; i >= Math.max(0, rows.length - 10); i--) {
+                const row = rows[i];
+                const overlapY = Math.min(row.y1, w.y1) - Math.max(row.y0, w.y0);
+                const minH = Math.max(1, Math.min(row.y1 - row.y0, w.bh));
+                const overlapRatio = overlapY / minH;
+                const cyDist = Math.abs(row.avgCy - w.cy);
+                const isPunct = /^[\u3000-\u303F\uFF00-\uFFEF(),.:;!?\-\/]+$/.test(w.text);
+                const fits = overlapRatio >= 0.35 || (isPunct && cyDist <= Math.max(row.avgH, w.bh) * 0.78);
+                if (fits && overlapRatio > bestScore) {
+                  bestScore = overlapRatio;
+                  bestRow = row;
+                }
+              }
+              if (bestRow) {
+                bestRow.words.push(w);
+                const n = bestRow.words.length;
+                bestRow.avgCy = (bestRow.avgCy * (n - 1) + w.cy) / n;
+                bestRow.avgH = (bestRow.avgH * (n - 1) + w.bh) / n;
+                bestRow.y0 = Math.min(bestRow.y0, w.y0);
+                bestRow.y1 = Math.max(bestRow.y1, w.y1);
+              } else {
+                rows.push({ avgCy: w.cy, avgH: w.bh, y0: w.y0, y1: w.y1, words: [w] });
+              }
+            }
+
             const ocrRunsForFlow = [];
             const wordsToErase = [];
 
             for (const row of rows) {
               row.words.sort((a, b) => a.x0 - b.x0);
+
+              // Deduplicate overlapping OCR word bboxes on the same row (keeps higher-confidence word)
+              const dedupWords = [];
+              for (const w of row.words) {
+                const prev = dedupWords[dedupWords.length - 1];
+                if (prev) {
+                  const overlapX = Math.min(prev.x1, w.x1) - Math.max(prev.x0, w.x0);
+                  const minW = Math.max(1, Math.min(prev.bw, w.bw));
+                  if (overlapX > minW * 0.5) {
+                    if (w.conf > prev.conf) dedupWords[dedupWords.length - 1] = w;
+                    continue;
+                  }
+                }
+                dedupWords.push(w);
+              }
+
               const clusters = [];
               let cur = null;
 
-              for (const w of row.words) {
+              for (const w of dedupWords) {
                 if (!cur) {
                   cur = { words: [w], x0: w.x0, y0: w.y0, x1: w.x1, y1: w.y1, isDarkBg: w.col.isDarkBg };
                 } else {
                   const prevW = cur.words[cur.words.length - 1];
                   const gap = w.x0 - prevW.x1;
-                  const refH = Math.max(prevW.bh, w.bh);
+                  const refH = Math.max(pageBodyHPt * scale, Math.min(prevW.bh, w.bh));
                   const bgChanged = w.col.isDarkBg !== cur.isDarkBg;
-                  // Split into a new box on column gaps or dark/light background transitions
-                  if (gap > refH * 1.85 || bgChanged) {
+                  if (gap > refH * 1.9 || bgChanged) {
                     clusters.push(cur);
                     cur = { words: [w], x0: w.x0, y0: w.y0, x1: w.x1, y1: w.y1, isDarkBg: w.col.isDarkBg };
                   } else {
@@ -2220,8 +2242,8 @@
               }
               if (cur) clusters.push(cur);
 
+              const rowBoxes = [];
               for (const cl of clusters) {
-                // Assemble cluster text with smart CJK spacing
                 let text = "";
                 for (let k = 0; k < cl.words.length; k++) {
                   const wt = cl.words[k].text;
@@ -2235,30 +2257,35 @@
                 const cleaned = cleanOcrText(text);
                 if (!cleaned) continue;
 
-                // Compute font size from non-punctuation words, snapping near-body lines to uniform pageBodyHPt
+                // Uniform font sizing: snap near-body lines to pageBodyHPt and cap noisy OCR height spikes
                 const nonPunctH = cl.words
                   .filter(w => /[0-9A-Za-z\u4E00-\u9FFF]/.test(w.text))
                   .map(w => w.hPt)
                   .sort((a, b) => a - b);
                 const rawHeights = nonPunctH.length ? nonPunctH : cl.words.map(w => w.hPt).sort((a, b) => a - b);
                 let medianHPt = rawHeights[Math.floor(rawHeights.length / 2)] || pageBodyHPt;
-                // Snap within ±22% of page body height to uniform size; cap single-char outlier bloat
-                if (Math.abs(medianHPt - pageBodyHPt) / pageBodyHPt <= 0.22) {
+                const yPtRaw = cl.y0 / scale;
+                const isTopHeaderArea = yPtRaw < pageHeightPt * 0.22;
+
+                if (Math.abs(medianHPt - pageBodyHPt) / pageBodyHPt <= 0.35) {
                   medianHPt = pageBodyHPt;
-                } else if (cleaned.length <= 2 && medianHPt > pageBodyHPt * 1.45) {
-                  medianHPt = Math.min(medianHPt, pageBodyHPt * 1.35);
+                } else if (!isTopHeaderArea && !cl.isDarkBg) {
+                  // Prevent random mid-page OCR bbox spikes from blowing up font size
+                  medianHPt = Math.min(medianHPt, pageBodyHPt * 1.18);
+                } else {
+                  medianHPt = Math.min(medianHPt, pageBodyHPt * 1.6);
                 }
+
                 const boxWPt = (cl.x1 - cl.x0) / scale;
                 const boxHPt = (cl.y1 - cl.y0) / scale;
+                let fontSizePt = Math.max(7.5, Math.min(22, medianHPt * 0.78));
 
-                let fontSizePt = Math.max(7, Math.min(24, medianHPt * 0.78));
-                // Auto-fit font size only if text would meaningfully exceed original box width
                 let estW = 0;
                 for (let ci = 0; ci < cleaned.length; ci++) {
                   estW += (isCJK(cleaned[ci]) ? 1.0 : 0.54) * fontSizePt;
                 }
-                if (estW > boxWPt * 1.12 && boxWPt > 14) {
-                  fontSizePt = Math.max(6, fontSizePt * ((boxWPt * 1.08) / estW));
+                if (estW > boxWPt * 1.12 && boxWPt > 16) {
+                  fontSizePt = Math.max(7, fontSizePt * ((boxWPt * 1.06) / estW));
                   estW = 0;
                   for (let ci = 0; ci < cleaned.length; ci++) {
                     estW += (isCJK(cleaned[ci]) ? 1.0 : 0.54) * fontSizePt;
@@ -2267,20 +2294,20 @@
 
                 const clCol = sampleBoxColors(ctx, cl.x0, cl.y0, cl.x1, cl.y1, canvas.width, canvas.height);
                 const xPt = cl.x0 / scale;
-                const yPt = Math.max(0, cl.y0 / scale);
-                const finalWPt = Math.min(pageWidthPt - xPt, Math.max(boxWPt * 1.05, estW * 1.06, fontSizePt * 1.5));
-                const finalHPt = Math.max(boxHPt * 1.2, fontSizePt * 1.38);
-                const textColor = clCol.textHex;
+                const yPt = Math.max(0, yPtRaw);
+                const finalWPt = Math.min(pageWidthPt - xPt, Math.max(boxWPt * 1.04, estW * 1.05, fontSizePt * 1.5));
+                const finalHPt = Math.max(boxHPt * 1.15, fontSizePt * 1.35);
+                const isBold = clCol.isDarkBg || (isTopHeaderArea && medianHPt >= pageBodyHPt * 1.32);
 
-                textBoxes.push({
+                rowBoxes.push({
                   text: cleaned,
                   xPt,
                   yPt,
                   wPt: finalWPt,
                   hPt: finalHPt,
                   fontSizePt,
-                  isBold: clCol.isDarkBg || fontSizePt >= 13.5,
-                  textColor,
+                  isBold,
+                  textColor: clCol.textHex,
                   source: "ocr"
                 });
 
@@ -2290,7 +2317,7 @@
                   y: pageHeightPt - yPt - fontSizePt,
                   width: finalWPt,
                   fontSize: fontSizePt,
-                  isBold: clCol.isDarkBg || fontSizePt >= 13.5,
+                  isBold,
                   isItalic: false
                 });
 
@@ -2301,6 +2328,17 @@
                   y1: cl.y1,
                   bgCss: clCol.bgCss
                 });
+              }
+
+              // Prevent adjacent boxes on the same row from overlapping horizontally
+              for (let bi = 0; bi < rowBoxes.length; bi++) {
+                if (bi + 1 < rowBoxes.length) {
+                  const maxAllowedW = rowBoxes[bi + 1].xPt - rowBoxes[bi].xPt - 2;
+                  if (maxAllowedW > 12 && rowBoxes[bi].wPt > maxAllowedW) {
+                    rowBoxes[bi].wPt = maxAllowedW;
+                  }
+                }
+                textBoxes.push(rowBoxes[bi]);
               }
             }
 
