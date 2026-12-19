@@ -667,7 +667,7 @@
   <main class="container">
     <header class="header">
       <div>
-        <h1>PDF 轉 Word 轉換器 <span style="font-size:0.72rem;font-weight:600;padding:2px 7px;border-radius:999px;background:#eff6ff;color:#2563eb;border:1px solid #bfdbfe;vertical-align:middle;">v4.7 可中斷修復版</span></h1>
+        <h1>PDF 轉 Word 轉換器 <span style="font-size:0.72rem;font-weight:600;padding:2px 7px;border-radius:999px;background:#eff6ff;color:#2563eb;border:1px solid #bfdbfe;vertical-align:middle;">v4.8 上下左右對齊版</span></h1>
         <p>上傳 PDF 檔案，即時轉換為可編輯的 <code class="code-tag">.docx</code> 文件並下載</p>
       </div>
       <div class="privacy-badge">
@@ -2349,11 +2349,75 @@
         }
       }
 
+      const newX0 = Math.max(0, scanX0 + bestLeft - 2);
+      const newX1 = Math.min(canvasW, scanX0 + bestRight + 2);
+
+      // Now snap vertically (y0 upward, y1 downward) to eliminate top/bottom peeking text pixels!
+      const vPad = Math.min(Math.round(h * 0.85), 32);
+      const vScanY0 = Math.max(0, Math.floor(y0) - vPad);
+      const vScanY1 = Math.min(canvasH - 1, Math.ceil(y1) + vPad);
+      const vx0 = Math.max(0, Math.floor(newX0));
+      const vx1 = Math.min(canvasW - 1, Math.ceil(newX1));
+      const vw = vx1 - vx0 + 1;
+      const vh = vScanY1 - vScanY0 + 1;
+
+      let newY0 = y0;
+      let newY1 = y1;
+      if (vw >= 4 && vh >= 4) {
+        const vData = ctx.getImageData(vx0, vScanY0, vw, vh).data;
+        const rowInk = new Uint16Array(vh);
+        for (let y = 0; y < vh; y++) {
+          let count = 0;
+          for (let x = 0; x < vw; x++) {
+            const idx = (y * vw + x) * 4;
+            const lum = 0.299 * vData[idx] + 0.587 * vData[idx + 1] + 0.114 * vData[idx + 2];
+            if (Math.abs(lum - bgLum) > 42) count++;
+          }
+          rowInk[y] = count;
+        }
+        const isTextRow = (r) => rowInk[r] >= 2 && rowInk[r] < vw * 0.85;
+        const isBorderRow = (r) => rowInk[r] >= vw * 0.85;
+
+        const relY0 = Math.max(0, Math.min(vh - 1, Math.round(y0) - vScanY0));
+        const relY1 = Math.max(0, Math.min(vh - 1, Math.round(y1) - vScanY0));
+
+        // Scan upward from relY0 while connected to the same line (stop at >= 3px blank gap or horizontal border)
+        let bestTop = relY0;
+        let vGap = 0;
+        for (let r = relY0; r >= 0; r--) {
+          if (isBorderRow(r)) break;
+          if (isTextRow(r)) {
+            bestTop = r;
+            vGap = 0;
+          } else {
+            vGap++;
+            if (vGap >= 3) break;
+          }
+        }
+
+        // Scan downward from relY1 while connected to the same line
+        let bestBot = relY1;
+        vGap = 0;
+        for (let r = relY1; r < vh; r++) {
+          if (isBorderRow(r)) break;
+          if (isTextRow(r)) {
+            bestBot = r;
+            vGap = 0;
+          } else {
+            vGap++;
+            if (vGap >= 3) break;
+          }
+        }
+
+        newY0 = Math.max(0, vScanY0 + bestTop - 2);
+        newY1 = Math.min(canvasH, vScanY0 + bestBot + 2);
+      }
+
       return {
-        x0: Math.max(0, scanX0 + bestLeft - 2),
-        y0,
-        x1: Math.min(canvasW, scanX0 + bestRight + 2),
-        y1
+        x0: newX0,
+        y0: newY0,
+        x1: newX1,
+        y1: newY1
       };
     }
 
@@ -2793,7 +2857,9 @@
             const initCol = sampleBoxColors(ctx, b.x0, b.y0, b.x1, b.y1, canvas.width, canvas.height);
             const snapped = snapBoxToInk(ctx, b.x0, b.y0, b.x1, b.y1, initCol.bgLum, canvas.width, canvas.height);
             b.x0 = snapped.x0;
+            b.y0 = snapped.y0;
             b.x1 = snapped.x1;
+            b.y1 = snapped.y1;
             const col = sampleBoxColors(ctx, b.x0, b.y0, b.x1, b.y1, canvas.width, canvas.height);
 
             let effHPt = b.hPt;
