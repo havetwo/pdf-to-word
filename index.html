@@ -432,6 +432,7 @@
     @keyframes spin { to { transform: rotate(360deg); } }
     .spin { animation: spin 1s linear infinite; }
   </style>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
 </head>
 <body>
   <main class="container">
@@ -1822,21 +1823,121 @@
       return structuredPages;
     }
 
+    async function parsePDFWithPdfJs(arrayBuffer, options, onProgress) {
+      const pdfjsLib = window.pdfjsLib;
+      pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+
+      onProgress(10, "正在使用 PDF.js 解析文件結構...");
+      const loadingTask = pdfjsLib.getDocument({
+        data: new Uint8Array(arrayBuffer),
+        cMapUrl: "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/cmaps/",
+        cMapPacked: true,
+        standardFontDataUrl: "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/standard_fonts/",
+        useSystemFonts: true
+      });
+      const pdfDoc = await loadingTask.promise;
+      const numPages = pdfDoc.numPages;
+      if (!numPages) throw new Error("找不到任何 PDF 頁面");
+
+      const rawPages = [];
+      const pageImages = new Array(numPages).fill(null);
+
+      for (let pageNum = 1; pageNum <= numPages; pageNum++) {
+        const pct = 15 + Math.round((pageNum / numPages) * 70);
+        onProgress(pct, "正在擷取第 " + pageNum + " / " + numPages + " 頁內容...");
+
+        const page = await pdfDoc.getPage(pageNum);
+        const textContent = await page.getTextContent({ includeMarkedContent: false });
+        const styles = textContent.styles || {};
+        const runs = [];
+
+        for (const item of textContent.items) {
+          if (!item || typeof item.str !== "string" || item.str.length === 0) continue;
+          const tr = item.transform || [12, 0, 0, 12, 0, 0];
+          const fontSize = Math.max(4, Math.hypot(tr[0], tr[1]) || item.height || 12);
+          const styleInfo = styles[item.fontName] || {};
+          const fontFamily = String(styleInfo.fontFamily || item.fontName || "");
+          const isBold = /bold|black|heavy|demi|semibold|medium/i.test(fontFamily);
+          const isItalic = /italic|oblique/i.test(fontFamily);
+          runs.push({
+            text: item.str,
+            x: tr[4],
+            y: tr[5],
+            fontSize,
+            isBold,
+            isItalic
+          });
+        }
+
+        rawPages.push(runs);
+
+        // If page has no extractable text (scanned/image PDF), render page to JPEG so Word is never blank!
+        const hasText = runs.some(r => r.text.trim().length > 0);
+        if (!hasText && typeof document !== "undefined") {
+          try {
+            onProgress(pct, "第 " + pageNum + " 頁為掃描影像，正在轉換頁面圖片...");
+            const viewport = page.getViewport({ scale: 1.6 });
+            const canvas = document.createElement("canvas");
+            canvas.width = Math.round(viewport.width);
+            canvas.height = Math.round(viewport.height);
+            const ctx = canvas.getContext("2d");
+            ctx.fillStyle = "#ffffff";
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            await page.render({ canvasContext: ctx, viewport }).promise;
+            const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/jpeg", 0.86));
+            if (blob) {
+              const imgBytes = new Uint8Array(await blob.arrayBuffer());
+              const dataUrl = canvas.toDataURL("image/jpeg", 0.72);
+              pageImages[pageNum - 1] = {
+                bytes: imgBytes,
+                widthPx: canvas.width,
+                heightPx: canvas.height,
+                dataUrl
+              };
+            }
+          } catch (imgErr) {
+            console.warn("Page image render fallback failed:", imgErr);
+          }
+        }
+      }
+
+      onProgress(92, "正在重組段落與標題格式...");
+      const structured = buildStructuredDocument(rawPages, options);
+      for (let i = 0; i < structured.length; i++) {
+        if (pageImages[i]) structured[i].image = pageImages[i];
+      }
+      onProgress(100, "解析完成");
+      return structured;
+    }
+
     async function parsePDFFile(arrayBuffer, options, onProgress) {
+      // Prefer Mozilla PDF.js (full CJK CMap, encryption, font & image support)
+      if (typeof window !== "undefined" && window.pdfjsLib) {
+        try {
+          return await parsePDFWithPdfJs(arrayBuffer, options, onProgress);
+        } catch (err) {
+          if (err && err.name === "PasswordException") {
+            throw new Error("此 PDF 受開啟密碼保護，請先解除密碼後再上傳。");
+          }
+          console.warn("PDF.js failed, falling back to built-in parser:", err);
+        }
+      }
+
+      // Built-in pure-JS fallback (works offline / inside restricted sandboxes)
       const bytes = new Uint8Array(arrayBuffer);
-      onProgress(10, '正在解析 PDF 檔案結構...');
+      onProgress(10, "正在解析 PDF 檔案結構...");
       const pdf = new PDFDocument(bytes);
       await pdf.init();
 
       const pages = await pdf.getPages();
       if (pages.length === 0) {
-        throw new Error('找不到任何 PDF 頁面');
+        throw new Error("找不到任何 PDF 頁面");
       }
 
       const rawPages = [];
       for (let i = 0; i < pages.length; i++) {
         const pct = 15 + Math.round(((i + 1) / pages.length) * 70);
-        onProgress(pct, `正在擷取第 ${i + 1} / ${pages.length} 頁文字...`);
+        onProgress(pct, "正在擷取第 " + (i + 1) + " / " + pages.length + " 頁文字...");
 
         const { pageDict, resources } = pages[i];
         const contentsVal = await pdf.resolve(pageDict.Contents);
@@ -1863,18 +1964,17 @@
         const runs = await extractRunsFromStream(pdf, merged, resources);
         rawPages.push(runs);
 
-        // Yield to UI thread periodically for large PDFs
         if (i % 4 === 3) await new Promise(r => setTimeout(r, 0));
       }
 
-      onProgress(92, '正在重組段落與標題格式...');
+      onProgress(92, "正在重組段落與標題格式...");
       const structured = buildStructuredDocument(rawPages, options);
-      onProgress(100, '解析完成');
+      onProgress(100, "解析完成");
       return structured;
     }
 
     // =========================================================================
-    // 2. PURE-JS DOCX (OOXML + ZIP) GENERATOR
+    // 2. PURE-JS DOCX (OOXML + ZIP) GENERATOR (Word & LibreOffice compatible)
     // =========================================================================
 
     const CRC_TABLE = (() => {
@@ -1905,19 +2005,18 @@
 
       for (const file of files) {
         const nameBytes = enc.encode(file.name);
-        const dataBytes = typeof file.content === 'string' ? enc.encode(file.content) : file.content;
+        const dataBytes = typeof file.content === "string" ? enc.encode(file.content) : file.content;
         const crc = crc32(dataBytes);
         const size = dataBytes.length;
 
-        // Local file header (30 bytes + name)
         const lh = new Uint8Array(30 + nameBytes.length);
         const lv = new DataView(lh.buffer);
-        lv.setUint32(0, 0x04034B50, true); // signature
-        lv.setUint16(4, 20, true);         // version needed
-        lv.setUint16(6, 0x0800, true);     // UTF-8 flag
-        lv.setUint16(8, 0, true);          // method: STORE
-        lv.setUint16(10, 0, true);         // mod time
-        lv.setUint16(12, 0x21, true);      // mod date
+        lv.setUint32(0, 0x04034B50, true);
+        lv.setUint16(4, 20, true);
+        lv.setUint16(6, 0x0800, true);
+        lv.setUint16(8, 0, true);
+        lv.setUint16(10, 0, true);
+        lv.setUint16(12, 0x21, true);
         lv.setUint32(14, crc, true);
         lv.setUint32(18, size, true);
         lv.setUint32(22, size, true);
@@ -1927,7 +2026,6 @@
 
         localParts.push(lh, dataBytes);
 
-        // Central directory header (46 bytes + name)
         const ch = new Uint8Array(46 + nameBytes.length);
         const cv = new DataView(ch.buffer);
         cv.setUint32(0, 0x02014B50, true);
@@ -1956,7 +2054,6 @@
       let cdSize = 0;
       for (const c of centralParts) cdSize += c.length;
 
-      // End of central directory record (22 bytes)
       const eocd = new Uint8Array(22);
       const ev = new DataView(eocd.buffer);
       ev.setUint32(0, 0x06054B50, true);
@@ -1979,129 +2076,174 @@
 
     function escapeXml(str) {
       return String(str)
-        .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, '')
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;')
-        .replace(/'/g, '&apos;');
+        .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&apos;");
     }
 
     function generateDocxBytes(pages, options) {
-      const font = escapeXml(options.font || 'Microsoft JhengHei');
+      const font = escapeXml(options.font || "Microsoft JhengHei");
+      const mediaFiles = [];
+      const extraRels = [];
+      let relIdCounter = 4; // rId1=styles, rId2=settings, rId3=fontTable
+      let docPrId = 1;
 
       const bodyParts = [];
       for (let i = 0; i < pages.length; i++) {
         const page = pages[i];
         if (i > 0 && options.pageBreaks) {
-          bodyParts.push('<w:p><w:r><w:br w:type="page"/></w:r></w:p>');
+          bodyParts.push("<w:p><w:r><w:br w:type=\"page\"/></w:r></w:p>");
         }
-        for (const blk of page.blocks) {
-          const text = blk.text || '';
-          const lines = text.split(/\r?\n/);
-          let styleId = 'Normal';
-          if (blk.type === 'h1') styleId = 'Heading1';
-          else if (blk.type === 'h2') styleId = 'Heading2';
-          else if (blk.type === 'h3') styleId = 'Heading3';
 
-          const pPr = `<w:pPr><w:pStyle w:val="${styleId}"/></w:pPr>`;
-          const boldXml = (blk.isBold && styleId === 'Normal') ? '<w:b/><w:bCs/>' : '';
-          const rPr = `<w:rPr><w:rFonts w:ascii="${font}" w:hAnsi="${font}" w:eastAsia="${font}" w:cs="${font}"/>${boldXml}</w:rPr>`;
+        if (page.blocks && page.blocks.length > 0) {
+          for (const blk of page.blocks) {
+            const text = blk.text || "";
+            const lines = text.split(/\r?\n/);
+            let styleId = "Normal";
+            let szVal = "22";
+            let isHeading = false;
+            if (blk.type === "h1") { styleId = "Heading1"; szVal = "36"; isHeading = true; }
+            else if (blk.type === "h2") { styleId = "Heading2"; szVal = "30"; isHeading = true; }
+            else if (blk.type === "h3") { styleId = "Heading3"; szVal = "26"; isHeading = true; }
 
-          const runInner = lines.map((line, idx) => {
-            const br = idx > 0 ? '<w:br/>' : '';
-            return `${br}<w:t xml:space="preserve">${escapeXml(line)}</w:t>`;
-          }).join('');
+            const pPr = "<w:pPr><w:pStyle w:val=\"" + styleId + "\"/></w:pPr>";
+            const boldXml = (blk.isBold || isHeading) ? "<w:b/><w:bCs/>" : "";
+            const rPr = "<w:rPr><w:rFonts w:ascii=\"" + font + "\" w:hAnsi=\"" + font + "\" w:eastAsia=\"" + font + "\" w:cs=\"" + font + "\"/>" + boldXml + "<w:color w:val=\"000000\"/><w:sz w:val=\"" + szVal + "\"/><w:szCs w:val=\"" + szVal + "\"/></w:rPr>";
 
-          bodyParts.push(`<w:p>${pPr}<w:r>${rPr}${runInner}</w:r></w:p>`);
+            const runInner = lines.map((line, idx) => {
+              const br = idx > 0 ? "<w:br/>" : "";
+              return br + "<w:t xml:space=\"preserve\">" + escapeXml(line) + "</w:t>";
+            }).join("");
+
+            bodyParts.push("<w:p>" + pPr + "<w:r>" + rPr + runInner + "</w:r></w:p>");
+          }
+        } else if (page.image && page.image.bytes) {
+          // Embed scanned page image into Word document (A4 usable width ~ 16cm = 5760000 EMU)
+          const rId = "rId" + (relIdCounter++);
+          const fileName = "media/page_" + page.pageNumber + ".jpg";
+          mediaFiles.push({ name: "word/" + fileName, content: page.image.bytes });
+          extraRels.push("<Relationship Id=\"" + rId + "\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/image\" Target=\"" + fileName + "\"/>");
+
+          const maxW = 5760000; // ~16cm
+          const maxH = 8280000; // ~23cm
+          const aspect = (page.image.heightPx || 1400) / (page.image.widthPx || 1000);
+          let cx = maxW;
+          let cy = Math.round(cx * aspect);
+          if (cy > maxH) {
+            cy = maxH;
+            cx = Math.round(cy / aspect);
+          }
+          const id = docPrId++;
+          bodyParts.push(
+            "<w:p><w:r><w:drawing>" +
+            "<wp:inline distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\">" +
+            "<wp:extent cx=\"" + cx + "\" cy=\"" + cy + "\"/>" +
+            "<wp:docPr id=\"" + id + "\" name=\"Page " + page.pageNumber + "\"/>" +
+            "<a:graphic xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\">" +
+            "<a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/picture\">" +
+            "<pic:pic xmlns:pic=\"http://schemas.openxmlformats.org/drawingml/2006/picture\">" +
+            "<pic:nvPicPr><pic:cNvPr id=\"" + id + "\" name=\"page_" + page.pageNumber + ".jpg\"/><pic:cNvPicPr/></pic:nvPicPr>" +
+            "<pic:blipFill><a:blip r:embed=\"" + rId + "\"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>" +
+            "<pic:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"" + cx + "\" cy=\"" + cy + "\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></pic:spPr>" +
+            "</pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>"
+          );
         }
       }
 
       if (bodyParts.length === 0) {
-        bodyParts.push('<w:p><w:r><w:t></w:t></w:r></w:p>');
+        bodyParts.push("<w:p><w:r><w:t></w:t></w:r></w:p>");
       }
 
-      const contentTypesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
-  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
-  <Default Extension="xml" ContentType="application/xml"/>
-  <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
-  <Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>
-</Types>`;
+      const jpgDefault = mediaFiles.length > 0 ? "  <Default Extension=\"jpg\" ContentType=\"image/jpeg\"/>\n" : "";
 
-      const rootRelsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
-</Relationships>`;
+      const contentTypesXml = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n" +
+        "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">\n" +
+        "  <Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>\n" +
+        "  <Default Extension=\"xml\" ContentType=\"application/xml\"/>\n" +
+        jpgDefault +
+        "  <Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/>\n" +
+        "  <Override PartName=\"/word/styles.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml\"/>\n" +
+        "  <Override PartName=\"/word/settings.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml\"/>\n" +
+        "  <Override PartName=\"/word/fontTable.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.fontTable+xml\"/>\n" +
+        "  <Override PartName=\"/docProps/core.xml\" ContentType=\"application/vnd.openxmlformats-package.core-properties+xml\"/>\n" +
+        "  <Override PartName=\"/docProps/app.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.extended-properties+xml\"/>\n" +
+        "</Types>";
 
-      const docRelsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
-</Relationships>`;
+      const rootRelsXml = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n" +
+        "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">\n" +
+        "  <Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/>\n" +
+        "  <Relationship Id=\"rId2\" Type=\"http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties\" Target=\"docProps/core.xml\"/>\n" +
+        "  <Relationship Id=\"rId3\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/extended-properties\" Target=\"docProps/app.xml\"/>\n" +
+        "</Relationships>";
 
-      const stylesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
-  <w:docDefaults>
-    <w:rPrDefault>
-      <w:rPr>
-        <w:rFonts w:ascii="${font}" w:hAnsi="${font}" w:eastAsia="${font}" w:cs="${font}"/>
-        <w:sz w:val="22"/>
-        <w:szCs w:val="22"/>
-      </w:rPr>
-    </w:rPrDefault>
-    <w:pPrDefault>
-      <w:pPr>
-        <w:spacing w:after="120" w:line="276" w:lineRule="auto"/>
-      </w:pPr>
-    </w:pPrDefault>
-  </w:docDefaults>
-  <w:style w:type="paragraph" w:default="1" w:styleId="Normal">
-    <w:name w:val="Normal"/>
-    <w:qFormat/>
-  </w:style>
-  <w:style w:type="paragraph" w:styleId="Heading1">
-    <w:name w:val="heading 1"/>
-    <w:basedOn w:val="Normal"/>
-    <w:next w:val="Normal"/>
-    <w:qFormat/>
-    <w:pPr><w:keepNext/><w:spacing w:before="280" w:after="120"/></w:pPr>
-    <w:rPr><w:b/><w:bCs/><w:sz w:val="36"/><w:szCs w:val="36"/></w:rPr>
-  </w:style>
-  <w:style w:type="paragraph" w:styleId="Heading2">
-    <w:name w:val="heading 2"/>
-    <w:basedOn w:val="Normal"/>
-    <w:next w:val="Normal"/>
-    <w:qFormat/>
-    <w:pPr><w:keepNext/><w:spacing w:before="220" w:after="100"/></w:pPr>
-    <w:rPr><w:b/><w:bCs/><w:sz w:val="30"/><w:szCs w:val="30"/></w:rPr>
-  </w:style>
-  <w:style w:type="paragraph" w:styleId="Heading3">
-    <w:name w:val="heading 3"/>
-    <w:basedOn w:val="Normal"/>
-    <w:next w:val="Normal"/>
-    <w:qFormat/>
-    <w:pPr><w:keepNext/><w:spacing w:before="160" w:after="80"/></w:pPr>
-    <w:rPr><w:b/><w:bCs/><w:sz w:val="26"/><w:szCs w:val="26"/></w:rPr>
-  </w:style>
-</w:styles>`;
+      const docRelsXml = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n" +
+        "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">\n" +
+        "  <Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles\" Target=\"styles.xml\"/>\n" +
+        "  <Relationship Id=\"rId2\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings\" Target=\"settings.xml\"/>\n" +
+        "  <Relationship Id=\"rId3\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/fontTable\" Target=\"fontTable.xml\"/>\n" +
+        extraRels.map(r => "  " + r).join("\n") + (extraRels.length ? "\n" : "") +
+        "</Relationships>";
 
-      const documentXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
-  <w:body>
-    ${bodyParts.join('\n    ')}
-    <w:sectPr>
-      <w:pgSz w:w="11906" w:h="16838"/>
-      <w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/>
-    </w:sectPr>
-  </w:body>
-</w:document>`;
+      const nowIso = new Date().toISOString();
+      const coreXml = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n" +
+        "<cp:coreProperties xmlns:cp=\"http://schemas.openxmlformats.org/package/2006/metadata/core-properties\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:dcterms=\"http://purl.org/dc/terms/\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\">\n" +
+        "  <dc:creator>PDF to Word Converter</dc:creator>\n" +
+        "  <dcterms:created xsi:type=\"dcterms:W3CDTF\">" + nowIso + "</dcterms:created>\n" +
+        "  <dcterms:modified xsi:type=\"dcterms:W3CDTF\">" + nowIso + "</dcterms:modified>\n" +
+        "</cp:coreProperties>";
+
+      const appXml = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n" +
+        "<Properties xmlns=\"http://schemas.openxmlformats.org/officeDocument/2006/extended-properties\">\n" +
+        "  <Application>PDF to Word Converter</Application>\n" +
+        "</Properties>";
+
+      const settingsXml = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n" +
+        "<w:settings xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">\n" +
+        "  <w:defaultTabStop w:val=\"720\"/>\n" +
+        "</w:settings>";
+
+      const fontTableXml = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n" +
+        "<w:fonts xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">\n" +
+        "  <w:font w:name=\"" + font + "\"><w:charset w:val=\"88\"/><w:family w:val=\"swiss\"/></w:font>\n" +
+        "</w:fonts>";
+
+      const stylesXml = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n" +
+        "<w:styles xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">\n" +
+        "  <w:docDefaults>\n" +
+        "    <w:rPrDefault><w:rPr><w:rFonts w:ascii=\"" + font + "\" w:hAnsi=\"" + font + "\" w:eastAsia=\"" + font + "\" w:cs=\"" + font + "\"/><w:color w:val=\"000000\"/><w:sz w:val=\"22\"/><w:szCs w:val=\"22\"/></w:rPr></w:rPrDefault>\n" +
+        "    <w:pPrDefault><w:pPr><w:spacing w:after=\"120\" w:line=\"276\" w:lineRule=\"auto\"/></w:pPr></w:pPrDefault>\n" +
+        "  </w:docDefaults>\n" +
+        "  <w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"Normal\"><w:name w:val=\"Normal\"/><w:qFormat/></w:style>\n" +
+        "  <w:style w:type=\"paragraph\" w:styleId=\"Heading1\"><w:name w:val=\"heading 1\"/><w:basedOn w:val=\"Normal\"/><w:next w:val=\"Normal\"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:before=\"280\" w:after=\"120\"/></w:pPr><w:rPr><w:b/><w:bCs/><w:sz w:val=\"36\"/><w:szCs w:val=\"36\"/></w:rPr></w:style>\n" +
+        "  <w:style w:type=\"paragraph\" w:styleId=\"Heading2\"><w:name w:val=\"heading 2\"/><w:basedOn w:val=\"Normal\"/><w:next w:val=\"Normal\"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:before=\"220\" w:after=\"100\"/></w:pPr><w:rPr><w:b/><w:bCs/><w:sz w:val=\"30\"/><w:szCs w:val=\"30\"/></w:rPr></w:style>\n" +
+        "  <w:style w:type=\"paragraph\" w:styleId=\"Heading3\"><w:name w:val=\"heading 3\"/><w:basedOn w:val=\"Normal\"/><w:next w:val=\"Normal\"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:before=\"160\" w:after=\"80\"/></w:pPr><w:rPr><w:b/><w:bCs/><w:sz w:val=\"26\"/><w:szCs w:val=\"26\"/></w:rPr></w:style>\n" +
+        "</w:styles>";
+
+      const documentXml = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n" +
+        "<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" xmlns:wp=\"http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing\" xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:pic=\"http://schemas.openxmlformats.org/drawingml/2006/picture\">\n" +
+        "  <w:body>\n" +
+        "    " + bodyParts.join("\n    ") + "\n" +
+        "    <w:sectPr>\n" +
+        "      <w:pgSz w:w=\"11906\" w:h=\"16838\"/>\n" +
+        "      <w:pgMar w:top=\"1440\" w:right=\"1440\" w:bottom=\"1440\" w:left=\"1440\" w:header=\"720\" w:footer=\"720\" w:gutter=\"0\"/>\n" +
+        "    </w:sectPr>\n" +
+        "  </w:body>\n" +
+        "</w:document>";
 
       return createZip([
-        { name: '[Content_Types].xml', content: contentTypesXml },
-        { name: '_rels/.rels', content: rootRelsXml },
-        { name: 'word/_rels/document.xml.rels', content: docRelsXml },
-        { name: 'word/styles.xml', content: stylesXml },
-        { name: 'word/document.xml', content: documentXml }
+        { name: "[Content_Types].xml", content: contentTypesXml },
+        { name: "_rels/.rels", content: rootRelsXml },
+        { name: "docProps/core.xml", content: coreXml },
+        { name: "docProps/app.xml", content: appXml },
+        { name: "word/_rels/document.xml.rels", content: docRelsXml },
+        { name: "word/settings.xml", content: settingsXml },
+        { name: "word/fontTable.xml", content: fontTableXml },
+        { name: "word/styles.xml", content: stylesXml },
+        { name: "word/document.xml", content: documentXml },
+        ...mediaFiles
       ]);
     }
 
@@ -2246,7 +2388,20 @@
         pageHeader.textContent = "第 " + page.pageNumber + " 頁";
         pageWrap.appendChild(pageHeader);
 
-        if (page.blocks.length === 0) {
+        if (page.blocks.length === 0 && page.image && page.image.dataUrl) {
+          const note = document.createElement("p");
+          note.className = "preview-empty";
+          note.style.marginBottom = "10px";
+          note.textContent = "（此頁為掃描影像，無內嵌文字層，已自動將頁面圖片嵌入 Word 檔案）";
+          pageWrap.appendChild(note);
+          const img = document.createElement("img");
+          img.src = page.image.dataUrl;
+          img.alt = "第 " + page.pageNumber + " 頁掃描預覽";
+          img.style.maxWidth = "100%";
+          img.style.borderRadius = "6px";
+          img.style.border = "1px solid var(--border)";
+          pageWrap.appendChild(img);
+        } else if (page.blocks.length === 0) {
           const empty = document.createElement("p");
           empty.className = "preview-empty";
           empty.textContent = "（此頁未偵測到可擷取文字）";
@@ -2421,7 +2576,11 @@
         btnCopyWord.classList.remove("hidden");
         if (isInIframe) sandboxNotice.classList.remove("hidden");
 
-        if (totalChars === 0) {
+        const imagePageCount = pages.filter(p => p.image).length;
+        if (totalChars === 0 && imagePageCount > 0) {
+          showAlert("warning", "此 PDF 為掃描圖片型檔案（無內嵌文字層），已自動將 " + imagePageCount + " 頁頁面影像嵌入 Word 檔案（不會空白）。若需要可編輯文字，建議先對 PDF 進行 OCR 文字辨識。");
+          statusText.textContent = "轉換完成（已嵌入掃描頁面圖片）";
+        } else if (totalChars === 0) {
           showAlert("warning", "已讀取此 PDF，但未偵測到文字內容。此檔案可能為掃描圖片型 PDF（無內嵌文字層），需先進行 OCR 辨識才能轉出可編輯文字。");
           statusText.textContent = "完成（未偵測到文字層）";
         } else {
