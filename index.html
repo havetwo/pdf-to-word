@@ -432,6 +432,158 @@
     .hidden { display: none !important; }
     @keyframes spin { to { transform: rotate(360deg); } }
     .spin { animation: spin 1s linear infinite; }
+
+    /* v3.0 Side-by-Side Visual Compare & Editor */
+    .container.wide-mode { max-width: 1360px; transition: max-width 0.2s ease; }
+    .compare-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 12px 16px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+    }
+    .compare-toolbar-group {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    .inspector-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 16px;
+      background: var(--primary-soft);
+      border-bottom: 1px solid #bfdbfe;
+      font-size: 0.82rem;
+    }
+    .inspector-bar label {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      color: var(--text);
+      font-weight: 500;
+    }
+    .inspector-num {
+      width: 58px;
+      padding: 3px 6px;
+      border: 1px solid var(--border-strong);
+      border-radius: 5px;
+      background: #fff;
+      font-size: 0.8rem;
+      color: var(--text);
+    }
+    .compare-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+      padding: 16px;
+      background: var(--bg);
+    }
+    @media (max-width: 900px) {
+      .compare-grid { grid-template-columns: 1fr; }
+    }
+    .compare-pane {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+    .compare-pane-title {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 12px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      background: var(--surface-subtle);
+      border-bottom: 1px solid var(--border);
+      color: var(--text-muted);
+    }
+    .compare-scroll {
+      overflow: auto;
+      max-height: 74vh;
+      padding: 12px;
+      background: #e2e8f0;
+      display: flex;
+      justify-content: center;
+    }
+    .page-stage {
+      position: relative;
+      background: #ffffff;
+      box-shadow: 0 2px 10px rgba(15, 23, 42, 0.14);
+      flex-shrink: 0;
+      user-select: none;
+    }
+    .page-stage img {
+      display: block;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+    }
+    .edit-box {
+      position: absolute;
+      border: 1px dashed rgba(37, 99, 235, 0.55);
+      border-radius: 2px;
+      cursor: move;
+      display: flex;
+      align-items: flex-start;
+      line-height: 1.2;
+      white-space: pre;
+      overflow: visible;
+      box-sizing: border-box;
+      padding: 0 2px;
+    }
+    .edit-box:hover {
+      border-color: var(--primary);
+      background: rgba(37, 99, 235, 0.06);
+    }
+    .edit-box.selected {
+      border: 1.5px solid var(--primary);
+      box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.22);
+      z-index: 30;
+    }
+    .edit-box-text {
+      outline: none;
+      cursor: text;
+      min-width: 12px;
+      user-select: text;
+      display: inline-block;
+    }
+    .edit-box-handle {
+      position: absolute;
+      right: -5px;
+      bottom: -5px;
+      width: 10px;
+      height: 10px;
+      background: var(--primary);
+      border: 1.5px solid #fff;
+      border-radius: 2px;
+      cursor: nwse-resize;
+      display: none;
+    }
+    .edit-box.selected .edit-box-handle { display: block; }
+    .tab-pill {
+      padding: 5px 11px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      border-radius: 6px;
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--text-muted);
+      cursor: pointer;
+    }
+    .tab-pill.active {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #ffffff;
+    }
   </style>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
@@ -440,7 +592,7 @@
   <main class="container">
     <header class="header">
       <div>
-        <h1>PDF 轉 Word 轉換器 <span style="font-size:0.72rem;font-weight:600;padding:2px 7px;border-radius:999px;background:#eff6ff;color:#2563eb;border:1px solid #bfdbfe;vertical-align:middle;">v2.6</span></h1>
+        <h1>PDF 轉 Word 轉換器 <span style="font-size:0.72rem;font-weight:600;padding:2px 7px;border-radius:999px;background:#eff6ff;color:#2563eb;border:1px solid #bfdbfe;vertical-align:middle;">v3.0</span></h1>
         <p>上傳 PDF 檔案，即時轉換為可編輯的 <code class="code-tag">.docx</code> 文件並下載</p>
       </div>
       <div class="privacy-badge">
@@ -568,22 +720,80 @@
     <section id="result-section" class="card result-card hidden">
       <div class="result-header">
         <div class="stats-row">
-          <span class="stats-title">轉換結果預覽</span>
+          <span class="stats-title">原檔對照與編輯校對</span>
           <span id="stat-pages"></span>
           <span id="stat-paragraphs"></span>
           <span id="stat-chars"></span>
         </div>
-        <div style="display:flex; align-items:center; gap:8px;">
+        <div style="display:flex; flex-wrap:wrap; align-items:center; gap:8px;">
+          <button id="tab-compare" type="button" class="tab-pill active">並排比對校對</button>
+          <button id="tab-list" type="button" class="tab-pill">純文字清單</button>
           <button id="btn-copy-secondary" type="button" class="btn btn-secondary btn-sm">複製貼到 Word</button>
-          <button id="btn-download-secondary" type="button" class="btn btn-primary btn-sm">
+          <button id="btn-download-secondary" type="button" class="btn btn-success btn-sm">
             <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true">
               <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3" />
             </svg>
-            <span>下載 .docx</span>
+            <span>確認並下載 .docx</span>
           </button>
         </div>
       </div>
-      <div id="preview-container" class="preview-container"></div>
+
+      <!-- Visual Compare Workspace -->
+      <div id="compare-workspace">
+        <div class="compare-toolbar">
+          <div class="compare-toolbar-group">
+            <button id="btn-prev-page" type="button" class="btn btn-secondary btn-sm">上一頁</button>
+            <span id="compare-page-label" style="font-size:0.84rem; font-weight:600; color:var(--text);">第 1 / 1 頁</span>
+            <button id="btn-next-page" type="button" class="btn btn-secondary btn-sm">下一頁</button>
+            <span style="color:var(--border-strong);">|</span>
+            <label style="font-size:0.8rem; color:var(--text-muted); display:inline-flex; align-items:center; gap:5px;">
+              縮放
+              <input id="compare-zoom" type="range" min="60" max="150" value="100" style="width:88px; accent-color:var(--primary);" />
+              <span id="compare-zoom-val" style="min-width:36px;">100%</span>
+            </label>
+          </div>
+          <div class="compare-toolbar-group">
+            <button id="btn-add-box" type="button" class="btn btn-secondary btn-sm">＋ 新增文字方塊</button>
+            <button id="btn-unify-font" type="button" class="btn btn-secondary btn-sm" title="將本頁所有內文方塊統一成一致字級與非粗體">統一本頁字體大小</button>
+          </div>
+        </div>
+
+        <!-- Selected Box Inspector -->
+        <div id="inspector-bar" class="inspector-bar hidden">
+          <span style="font-weight:700; color:var(--primary);">已選取文字方塊：</span>
+          <label>字級 <input id="insp-size" type="number" min="6" max="48" step="0.5" class="inspector-num" /> pt</label>
+          <button id="insp-bold" type="button" class="btn btn-secondary btn-sm" style="font-weight:700;">B 粗體</button>
+          <label>X <input id="insp-x" type="number" step="1" class="inspector-num" /></label>
+          <label>Y <input id="insp-y" type="number" step="1" class="inspector-num" /></label>
+          <label style="cursor:pointer;"><input id="insp-cover" type="checkbox" checked /> 遮蓋原圖底字</label>
+          <button id="insp-delete" type="button" class="btn btn-ghost" style="color:var(--error); font-weight:600;">刪除此方塊</button>
+          <span style="font-size:0.76rem; color:var(--text-soft); margin-left:auto;">提示：雙擊文字修改內容，拖曳外框移動位置，拉動右下角藍點調整寬度</span>
+        </div>
+
+        <div class="compare-grid">
+          <div class="compare-pane">
+            <div class="compare-pane-title">
+              <span>左：原始 PDF 檔案（參考原圖）</span>
+              <span id="orig-dim-label"></span>
+            </div>
+            <div id="scroll-left" class="compare-scroll">
+              <div id="stage-left" class="page-stage"></div>
+            </div>
+          </div>
+          <div class="compare-pane">
+            <div class="compare-pane-title">
+              <span>右：轉換後 Word 預覽（可直接點選、編輯、拖曳調整）</span>
+              <span id="box-count-label"></span>
+            </div>
+            <div id="scroll-right" class="compare-scroll">
+              <div id="stage-right" class="page-stage"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Plain Text List View -->
+      <div id="preview-container" class="preview-container hidden"></div>
     </section>
 
     <footer class="footer">
@@ -2009,7 +2219,8 @@
             fontSizePt: Math.max(7, Math.min(36, seg.fontSize)),
             isBold: totalChars > 0 && boldChars / totalChars >= 0.65,
             textColor: "000000",
-            source: "pdf"
+            source: "pdf",
+            coverBg: true
           });
         }
       }
@@ -2074,6 +2285,9 @@
         const hasNativeText = runs.some(r => r.text.trim().length > 0);
         const needCanvas = wantLayout || !hasNativeText;
         let bgImage = null;
+        let origCanvasRef = null;
+        let origDataUrlRef = null;
+        let renderScaleRef = 1;
         let textBoxes = [];
         let usedOcr = false;
 
@@ -2089,6 +2303,15 @@
           ctx.fillStyle = "#ffffff";
           ctx.fillRect(0, 0, canvas.width, canvas.height);
           await page.render({ canvasContext: ctx, viewport }).promise;
+          // Save untouched original page snapshot for side-by-side comparison & clean re-erasing on export
+          const origCanvas = document.createElement("canvas");
+          origCanvas.width = canvas.width;
+          origCanvas.height = canvas.height;
+          origCanvas.getContext("2d").drawImage(canvas, 0, 0);
+          const origDataUrl = origCanvas.toDataURL("image/jpeg", 0.82);
+          origCanvasRef = origCanvas;
+          origDataUrlRef = origDataUrl;
+          renderScaleRef = scale;
 
           if (hasNativeText) {
             textBoxes = groupNativeRunsIntoBoxes(runs, pageWidthPt, pageHeightPt);
@@ -2308,7 +2531,8 @@
                   fontSizePt,
                   isBold,
                   textColor: clCol.textHex,
-                  source: "ocr"
+                  source: "ocr",
+                  coverBg: true
                 });
 
                 ocrRunsForFlow.push({
@@ -2369,7 +2593,7 @@
         }
 
         rawPages.push(runs);
-        pageMeta.push({ pageWidthPt, pageHeightPt, bgImage, textBoxes, usedOcr });
+        pageMeta.push({ pageWidthPt, pageHeightPt, bgImage, textBoxes, usedOcr, origCanvas: origCanvasRef, origDataUrl: origDataUrlRef, renderScale: renderScaleRef });
       }
 
       onProgress(94, "正在重組版面與文字結構...");
@@ -2380,6 +2604,9 @@
         structured[i].image = pageMeta[i].bgImage;
         structured[i].textBoxes = pageMeta[i].textBoxes;
         structured[i].usedOcr = pageMeta[i].usedOcr;
+        structured[i].origCanvas = pageMeta[i].origCanvas;
+        structured[i].origDataUrl = pageMeta[i].origDataUrl;
+        structured[i].renderScale = pageMeta[i].renderScale;
       }
       onProgress(100, "解析完成");
       return structured;
@@ -2862,6 +3089,7 @@
       btnCopyWord.classList.add("hidden");
       sandboxNotice.classList.add("hidden");
       resultSection.classList.add("hidden");
+      mainContainer.classList.remove("wide-mode");
       progressWrap.classList.add("hidden");
       statusText.textContent = "";
     }
@@ -2877,6 +3105,7 @@
       btnCopyWord.classList.add("hidden");
       sandboxNotice.classList.add("hidden");
       resultSection.classList.add("hidden");
+      mainContainer.classList.remove("wide-mode");
       progressWrap.classList.add("hidden");
       statusText.textContent = "";
       hideAlert();
@@ -3001,8 +3230,47 @@
       return { totalBlocks, totalChars };
     }
 
+    async function rebuildCleanBackgrounds(pages) {
+      if (typeof document === "undefined") return;
+      for (const page of pages) {
+        if (!page.origCanvas || !page.renderScale) continue;
+        const scale = page.renderScale;
+        const c = document.createElement("canvas");
+        c.width = page.origCanvas.width;
+        c.height = page.origCanvas.height;
+        const ctx = c.getContext("2d", { willReadFrequently: true });
+        ctx.drawImage(page.origCanvas, 0, 0);
+
+        const boxes = page.textBoxes || [];
+        for (const box of boxes) {
+          if (box.coverBg === false) continue;
+          const x0 = Math.max(0, box.xPt * scale);
+          const y0 = Math.max(0, box.yPt * scale);
+          const x1 = Math.min(c.width, (box.xPt + box.wPt) * scale);
+          const y1 = Math.min(c.height, (box.yPt + box.hPt) * scale);
+          const col = sampleBoxColors(ctx, x0, y0, x1, y1, c.width, c.height);
+          ctx.fillStyle = col.bgCss;
+          ctx.fillRect(Math.max(0, x0 - 2), Math.max(0, y0 - 1.5), (x1 - x0) + 4, Math.max(1, (y1 - y0) + 3));
+        }
+
+        const blob = await new Promise(resolve => c.toBlob(resolve, "image/jpeg", 0.88));
+        if (blob) {
+          page.image = {
+            bytes: new Uint8Array(await blob.arrayBuffer()),
+            widthPx: c.width,
+            heightPx: c.height,
+            dataUrl: c.toDataURL("image/jpeg", 0.72)
+          };
+        }
+      }
+    }
+
     async function downloadDocx() {
       if (!convertedPages || !selectedFile) return;
+      if (optMode.value === "layout") {
+        statusText.textContent = "正在套用您的比對微調並產生 Word 檔案...";
+        await rebuildCleanBackgrounds(convertedPages);
+      }
       const docxBytes = generateDocxBytes(convertedPages, {
         mode: optMode.value,
         pageBreaks: optPageBreaks.checked,
@@ -3136,6 +3404,9 @@
 
         convertedPages = pages;
         const { totalChars } = renderPreview(pages);
+        activePageIdx = 0;
+        selectedBoxIdx = -1;
+        setActiveTab(optMode.value === "layout" && pages.some(p => p.origDataUrl) ? "compare" : "list");
         btnDownload.classList.remove("hidden");
         btnCopyWord.classList.remove("hidden");
         if (isInIframe) sandboxNotice.classList.remove("hidden");
@@ -3171,6 +3442,311 @@
     btnDownloadSecondary.addEventListener("click", downloadDocx);
     btnCopyWord.addEventListener("click", copyFormattedForWord);
     btnCopySecondary.addEventListener("click", copyFormattedForWord);
+
+
+    // =========================================================================
+    // 4. SIDE-BY-SIDE COMPARE & VISUAL EDITOR CONTROLLER (v3.0)
+    // =========================================================================
+    const mainContainer = document.querySelector("main.container");
+    const compareWorkspace = document.getElementById("compare-workspace");
+    const tabCompare = document.getElementById("tab-compare");
+    const tabList = document.getElementById("tab-list");
+    const btnPrevPage = document.getElementById("btn-prev-page");
+    const btnNextPage = document.getElementById("btn-next-page");
+    const comparePageLabel = document.getElementById("compare-page-label");
+    const compareZoom = document.getElementById("compare-zoom");
+    const compareZoomVal = document.getElementById("compare-zoom-val");
+    const btnAddBox = document.getElementById("btn-add-box");
+    const btnUnifyFont = document.getElementById("btn-unify-font");
+    const inspectorBar = document.getElementById("inspector-bar");
+    const inspSize = document.getElementById("insp-size");
+    const inspBold = document.getElementById("insp-bold");
+    const inspX = document.getElementById("insp-x");
+    const inspY = document.getElementById("insp-y");
+    const inspCover = document.getElementById("insp-cover");
+    const inspDelete = document.getElementById("insp-delete");
+    const scrollLeft = document.getElementById("scroll-left");
+    const scrollRight = document.getElementById("scroll-right");
+    const stageLeft = document.getElementById("stage-left");
+    const stageRight = document.getElementById("stage-right");
+    const origDimLabel = document.getElementById("orig-dim-label");
+    const boxCountLabel = document.getElementById("box-count-label");
+
+    let activePageIdx = 0;
+    let selectedBoxIdx = -1;
+    let activeTab = "compare";
+    let syncingScroll = false;
+
+    function syncScroll(src, dst) {
+      if (syncingScroll) return;
+      syncingScroll = true;
+      dst.scrollTop = src.scrollTop;
+      dst.scrollLeft = src.scrollLeft;
+      requestAnimationFrame(() => { syncingScroll = false; });
+    }
+    scrollLeft.addEventListener("scroll", () => syncScroll(scrollLeft, scrollRight));
+    scrollRight.addEventListener("scroll", () => syncScroll(scrollRight, scrollLeft));
+
+    function setActiveTab(tab) {
+      activeTab = tab;
+      const canCompare = convertedPages && convertedPages.some(p => p.origDataUrl);
+      if (tab === "compare" && canCompare) {
+        tabCompare.classList.add("active");
+        tabList.classList.remove("active");
+        compareWorkspace.classList.remove("hidden");
+        previewContainer.classList.add("hidden");
+        mainContainer.classList.add("wide-mode");
+        renderComparePage();
+      } else {
+        tabList.classList.add("active");
+        tabCompare.classList.remove("active");
+        compareWorkspace.classList.add("hidden");
+        previewContainer.classList.remove("hidden");
+        mainContainer.classList.remove("wide-mode");
+      }
+    }
+
+    tabCompare.addEventListener("click", () => setActiveTab("compare"));
+    tabList.addEventListener("click", () => setActiveTab("list"));
+
+    function updateInspector() {
+      const page = convertedPages && convertedPages[activePageIdx];
+      const box = page && page.textBoxes && page.textBoxes[selectedBoxIdx];
+      if (!box) {
+        inspectorBar.classList.add("hidden");
+        return;
+      }
+      inspectorBar.classList.remove("hidden");
+      inspSize.value = (box.fontSizePt || 11).toFixed(1);
+      inspX.value = Math.round(box.xPt || 0);
+      inspY.value = Math.round(box.yPt || 0);
+      inspCover.checked = box.coverBg !== false;
+      inspBold.style.background = box.isBold ? "var(--primary)" : "var(--surface)";
+      inspBold.style.color = box.isBold ? "#ffffff" : "var(--text)";
+    }
+
+    function renderComparePage() {
+      if (!convertedPages || !convertedPages.length) return;
+      activePageIdx = Math.max(0, Math.min(activePageIdx, convertedPages.length - 1));
+      const page = convertedPages[activePageIdx];
+
+      comparePageLabel.textContent = "第 " + page.pageNumber + " / " + convertedPages.length + " 頁";
+      btnPrevPage.disabled = activePageIdx === 0;
+      btnNextPage.disabled = activePageIdx >= convertedPages.length - 1;
+
+      const wPt = page.widthPt || 595.3;
+      const hPt = page.heightPt || 841.9;
+      const zoomPct = Number(compareZoom.value) || 100;
+      compareZoomVal.textContent = zoomPct + "%";
+
+      // Compute display width in px so 100% fits cleanly inside half the 1360px studio
+      const baseW = wPt > hPt ? 560 : 500;
+      const dispW = Math.round(baseW * (zoomPct / 100));
+      const dispH = Math.round(dispW * (hPt / wPt));
+      const pxPerPt = dispW / wPt;
+
+      origDimLabel.textContent = (wPt > hPt ? "橫向 " : "直向 ") + Math.round(wPt) + "×" + Math.round(hPt) + " pt";
+      boxCountLabel.textContent = (page.textBoxes ? page.textBoxes.length : 0) + " 個文字方塊";
+
+      // Left stage: untouched original PDF page
+      stageLeft.style.width = dispW + "px";
+      stageLeft.style.height = dispH + "px";
+      stageLeft.innerHTML = "";
+      if (page.origDataUrl) {
+        const imgL = document.createElement("img");
+        imgL.src = page.origDataUrl;
+        imgL.alt = "原始 PDF 第 " + page.pageNumber + " 頁";
+        stageLeft.appendChild(imgL);
+      }
+
+      // Right stage: cleaned background + interactive editable text boxes
+      stageRight.style.width = dispW + "px";
+      stageRight.style.height = dispH + "px";
+      stageRight.innerHTML = "";
+      if (page.image && page.image.dataUrl) {
+        const imgR = document.createElement("img");
+        imgR.src = page.image.dataUrl;
+        imgR.alt = "轉換預覽第 " + page.pageNumber + " 頁";
+        stageRight.appendChild(imgR);
+      }
+
+      const fontFam = optFont.value || "Microsoft JhengHei";
+      const boxes = page.textBoxes || [];
+
+      boxes.forEach((box, idx) => {
+        const el = document.createElement("div");
+        el.className = "edit-box" + (idx === selectedBoxIdx ? " selected" : "");
+        el.style.left = (box.xPt * pxPerPt) + "px";
+        el.style.top = (box.yPt * pxPerPt) + "px";
+        el.style.minWidth = Math.max(16, box.wPt * pxPerPt) + "px";
+        el.style.minHeight = Math.max(12, box.hPt * pxPerPt) + "px";
+        el.style.fontFamily = "'" + fontFam + "', sans-serif";
+        el.style.fontSize = Math.max(6, (box.fontSizePt || 11) * pxPerPt) + "px";
+        el.style.fontWeight = box.isBold ? "700" : "400";
+        el.style.color = "#" + (box.textColor || "000000");
+        if (box.coverBg !== false && box.source === "manual") {
+          el.style.background = box.textColor === "FFFFFF" ? "#4d4d4d" : "#ffffff";
+        }
+
+        const span = document.createElement("span");
+        span.className = "edit-box-text";
+        span.contentEditable = "true";
+        span.spellcheck = false;
+        span.textContent = box.text || "";
+        span.addEventListener("input", () => {
+          box.text = span.innerText;
+        });
+        span.addEventListener("mousedown", (e) => {
+          selectedBoxIdx = idx;
+          stageRight.querySelectorAll(".edit-box").forEach((n, i) => n.classList.toggle("selected", i === idx));
+          updateInspector();
+          e.stopPropagation();
+        });
+        el.appendChild(span);
+
+        const handle = document.createElement("div");
+        handle.className = "edit-box-handle";
+        el.appendChild(handle);
+
+        // Drag to move box
+        el.addEventListener("mousedown", (e) => {
+          if (e.target === handle || e.target === span) return;
+          e.preventDefault();
+          selectedBoxIdx = idx;
+          stageRight.querySelectorAll(".edit-box").forEach((n, i) => n.classList.toggle("selected", i === idx));
+          updateInspector();
+          const startX = e.clientX, startY = e.clientY;
+          const origX = box.xPt, origY = box.yPt;
+          const onMove = (ev) => {
+            box.xPt = Math.max(0, Math.min(wPt - 10, origX + (ev.clientX - startX) / pxPerPt));
+            box.yPt = Math.max(0, Math.min(hPt - 10, origY + (ev.clientY - startY) / pxPerPt));
+            el.style.left = (box.xPt * pxPerPt) + "px";
+            el.style.top = (box.yPt * pxPerPt) + "px";
+            inspX.value = Math.round(box.xPt);
+            inspY.value = Math.round(box.yPt);
+          };
+          const onUp = () => {
+            window.removeEventListener("mousemove", onMove);
+            window.removeEventListener("mouseup", onUp);
+          };
+          window.addEventListener("mousemove", onMove);
+          window.addEventListener("mouseup", onUp);
+        });
+
+        // Drag handle to resize box
+        handle.addEventListener("mousedown", (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          const startX = e.clientX, startY = e.clientY;
+          const origW = box.wPt, origH = box.hPt;
+          const onMove = (ev) => {
+            box.wPt = Math.max(16, origW + (ev.clientX - startX) / pxPerPt);
+            box.hPt = Math.max(10, origH + (ev.clientY - startY) / pxPerPt);
+            el.style.minWidth = (box.wPt * pxPerPt) + "px";
+            el.style.minHeight = (box.hPt * pxPerPt) + "px";
+          };
+          const onUp = () => {
+            window.removeEventListener("mousemove", onMove);
+            window.removeEventListener("mouseup", onUp);
+          };
+          window.addEventListener("mousemove", onMove);
+          window.addEventListener("mouseup", onUp);
+        });
+
+        stageRight.appendChild(el);
+      });
+
+      updateInspector();
+    }
+
+    stageRight.addEventListener("mousedown", (e) => {
+      if (e.target === stageRight) {
+        selectedBoxIdx = -1;
+        stageRight.querySelectorAll(".edit-box").forEach(n => n.classList.remove("selected"));
+        updateInspector();
+      }
+    });
+
+    btnPrevPage.addEventListener("click", () => { if (activePageIdx > 0) { activePageIdx--; selectedBoxIdx = -1; renderComparePage(); } });
+    btnNextPage.addEventListener("click", () => { if (convertedPages && activePageIdx < convertedPages.length - 1) { activePageIdx++; selectedBoxIdx = -1; renderComparePage(); } });
+    compareZoom.addEventListener("input", renderComparePage);
+    optFont.addEventListener("change", () => { if (activeTab === "compare" && convertedPages) renderComparePage(); });
+
+    inspSize.addEventListener("input", () => {
+      const box = convertedPages?.[activePageIdx]?.textBoxes?.[selectedBoxIdx];
+      if (!box) return;
+      const v = parseFloat(inspSize.value);
+      if (!Number.isNaN(v) && v >= 6 && v <= 48) {
+        box.fontSizePt = v;
+        renderComparePage();
+      }
+    });
+    inspX.addEventListener("input", () => {
+      const box = convertedPages?.[activePageIdx]?.textBoxes?.[selectedBoxIdx];
+      if (!box) return;
+      const v = parseFloat(inspX.value);
+      if (!Number.isNaN(v)) { box.xPt = Math.max(0, v); renderComparePage(); }
+    });
+    inspY.addEventListener("input", () => {
+      const box = convertedPages?.[activePageIdx]?.textBoxes?.[selectedBoxIdx];
+      if (!box) return;
+      const v = parseFloat(inspY.value);
+      if (!Number.isNaN(v)) { box.yPt = Math.max(0, v); renderComparePage(); }
+    });
+    inspCover.addEventListener("change", () => {
+      const box = convertedPages?.[activePageIdx]?.textBoxes?.[selectedBoxIdx];
+      if (box) box.coverBg = inspCover.checked;
+    });
+    inspBold.addEventListener("click", () => {
+      const box = convertedPages?.[activePageIdx]?.textBoxes?.[selectedBoxIdx];
+      if (!box) return;
+      box.isBold = !box.isBold;
+      renderComparePage();
+    });
+    inspDelete.addEventListener("click", () => {
+      const page = convertedPages?.[activePageIdx];
+      if (!page || !page.textBoxes || selectedBoxIdx < 0) return;
+      page.textBoxes.splice(selectedBoxIdx, 1);
+      selectedBoxIdx = -1;
+      renderComparePage();
+    });
+
+    btnAddBox.addEventListener("click", () => {
+      const page = convertedPages?.[activePageIdx];
+      if (!page) return;
+      if (!page.textBoxes) page.textBoxes = [];
+      const sizes = page.textBoxes.map(b => b.fontSizePt || 12).sort((a, b) => a - b);
+      const medSize = sizes.length ? sizes[Math.floor(sizes.length / 2)] : 12;
+      page.textBoxes.push({
+        text: "新文字內容",
+        xPt: 60,
+        yPt: 80,
+        wPt: 140,
+        hPt: medSize * 1.4,
+        fontSizePt: medSize,
+        isBold: false,
+        textColor: "000000",
+        coverBg: true,
+        source: "manual"
+      });
+      selectedBoxIdx = page.textBoxes.length - 1;
+      renderComparePage();
+    });
+
+    btnUnifyFont.addEventListener("click", () => {
+      const page = convertedPages?.[activePageIdx];
+      if (!page || !page.textBoxes || !page.textBoxes.length) return;
+      const sizes = page.textBoxes.map(b => b.fontSizePt || 12).sort((a, b) => a - b);
+      const medSize = sizes[Math.floor(sizes.length / 2)] || 12;
+      for (const box of page.textBoxes) {
+        if (box.textColor !== "FFFFFF") {
+          box.fontSizePt = medSize;
+          box.isBold = false;
+        }
+      }
+      renderComparePage();
+      statusText.textContent = "已將本頁內文統一為 " + medSize.toFixed(1) + " pt";
+    });
 
     window.__pdfToWordEngine = { parsePDFFile, generateDocxBytes };
   })();
