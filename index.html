@@ -2076,7 +2076,7 @@
         if (needCanvas && typeof document !== "undefined") {
           // Render at crisp resolution (2.2x, capped at 2400px max dimension for speed & OCR accuracy)
           const maxDim = Math.max(pageWidthPt, pageHeightPt);
-          const scale = Math.min(2.4, Math.max(1.5, 2200 / maxDim));
+          const scale = Math.min(3.0, Math.max(1.8, 2600 / maxDim));
           const viewport = page.getViewport({ scale });
           const canvas = document.createElement("canvas");
           canvas.width = Math.round(viewport.width);
@@ -2105,66 +2105,161 @@
             onProgress(pctBase + 5, "第 " + pageNum + " / " + numPages + " 頁無內嵌文字層，正在執行 OCR 文字辨識...");
             const { data } = await worker.recognize(canvas);
 
-            const ocrLines = (data && Array.isArray(data.lines)) ? data.lines : [];
-            const ocrRunsForFlow = [];
+            // Use word-level bounding boxes so multi-column layouts NEVER merge across columns!
+            const rawWords = (data && Array.isArray(data.words)) ? data.words : [];
+            const validWords = [];
 
-            for (const line of ocrLines) {
-              if (!line || !line.bbox) continue;
-              const conf = typeof line.confidence === "number" ? line.confidence : 0;
-              const cleaned = cleanOcrText(line.text || "");
-              if (!cleaned) continue;
-              // Filter out diagram noise (very low confidence or single punctuation mark)
-              if (conf < 32) continue;
-              if (cleaned.length === 1 && !/[0-9A-Za-z\u4E00-\u9FFF]/.test(cleaned)) continue;
-
-              const { x0, y0, x1, y1 } = line.bbox;
+            for (const w of rawWords) {
+              if (!w || !w.bbox) continue;
+              const conf = typeof w.confidence === "number" ? w.confidence : 0;
+              const txt = cleanOcrText(w.text || "");
+              if (!txt) continue;
+              const { x0, y0, x1, y1 } = w.bbox;
               const bw = x1 - x0;
               const bh = y1 - y0;
-              if (bw < 4 || bh < 6) continue;
+              const hPt = bh / scale;
+              const wPt = bw / scale;
+              // Reject diagram noise, huge diagram boxes, and low-confidence artifacts
+              if (hPt < 4.5 || hPt > 34 || wPt < 2) continue;
+              if (conf < 42) continue;
+              if (/^[^0-9A-Za-z\u4E00-\u9FFF]+$/.test(txt) && conf < 72) continue;
+              if (txt.length === 1 && !/[0-9A-Za-z\u4E00-\u9FFF]/.test(txt)) continue;
 
               const col = sampleBoxColors(ctx, x0, y0, x1, y1, canvas.width, canvas.height);
-              const xPt = x0 / scale;
-              const yPt = y0 / scale;
-              const wPt = (bw / scale) * 1.12;
-              const hPt = (bh / scale) * 1.15;
-              const fontSizePt = Math.max(7, Math.min(34, (bh / scale) * 0.78));
-
-              textBoxes.push({
-                text: cleaned,
-                xPt,
-                yPt,
-                wPt: Math.min(pageWidthPt - xPt, Math.max(wPt, fontSizePt * 1.5)),
+              validWords.push({
+                text: txt,
+                x0, y0, x1, y1,
+                bw, bh,
+                cy: (y0 + y1) / 2,
                 hPt,
-                fontSizePt,
-                isBold: col.isDarkBg || fontSizePt >= 14,
-                textColor: col.textHex,
-                source: "ocr"
-              });
-
-              ocrRunsForFlow.push({
-                text: cleaned,
-                x: xPt,
-                y: pageHeightPt - yPt - fontSizePt,
-                width: wPt,
-                fontSize: fontSizePt,
-                isBold: col.isDarkBg || fontSizePt >= 14,
-                isItalic: false
+                conf,
+                col
               });
             }
 
-            // Erase recognized text regions from background canvas (keeping diagrams, borders, tables intact!)
-            for (const line of ocrLines) {
-              if (!line || !line.bbox) continue;
-              const conf = typeof line.confidence === "number" ? line.confidence : 0;
-              const cleaned = cleanOcrText(line.text || "");
-              if (!cleaned || conf < 32) continue;
-              if (cleaned.length === 1 && !/[0-9A-Za-z\u4E00-\u9FFF]/.test(cleaned)) continue;
-              const { x0, y0, x1, y1 } = line.bbox;
-              if ((x1 - x0) < 4 || (y1 - y0) < 6) continue;
-              const col = sampleBoxColors(ctx, x0, y0, x1, y1, canvas.width, canvas.height);
-              ctx.fillStyle = col.bgCss;
-              // Slightly inset vertically by 1px to avoid clipping adjacent thin table borders
-              ctx.fillRect(Math.max(0, x0 - 1), Math.max(0, y0 + 0.5), (x1 - x0) + 2, Math.max(1, (y1 - y0) - 1));
+            // Cluster words into visual rows, then split horizontally whenever gap > 1.55 * medianHeight
+            validWords.sort((a, b) => a.cy - b.cy || a.x0 - b.x0);
+            const rows = [];
+            for (const w of validWords) {
+              let placed = false;
+              for (let i = rows.length - 1; i >= Math.max(0, rows.length - 8); i--) {
+                const row = rows[i];
+                const minH = Math.min(row.avgH, w.bh);
+                const maxH = Math.max(row.avgH, w.bh);
+                if (Math.abs(row.avgCy - w.cy) <= minH * 0.58 && (minH / maxH) >= 0.52) {
+                  row.words.push(w);
+                  const n = row.words.length;
+                  row.avgCy = (row.avgCy * (n - 1) + w.cy) / n;
+                  row.avgH = (row.avgH * (n - 1) + w.bh) / n;
+                  placed = true;
+                  break;
+                }
+              }
+              if (!placed) rows.push({ avgCy: w.cy, avgH: w.bh, words: [w] });
+            }
+
+            const ocrRunsForFlow = [];
+            const wordsToErase = [];
+
+            for (const row of rows) {
+              row.words.sort((a, b) => a.x0 - b.x0);
+              const clusters = [];
+              let cur = null;
+
+              for (const w of row.words) {
+                if (!cur) {
+                  cur = { words: [w], x0: w.x0, y0: w.y0, x1: w.x1, y1: w.y1, isDarkBg: w.col.isDarkBg };
+                } else {
+                  const prevW = cur.words[cur.words.length - 1];
+                  const gap = w.x0 - prevW.x1;
+                  const refH = Math.max(prevW.bh, w.bh);
+                  const bgChanged = w.col.isDarkBg !== cur.isDarkBg;
+                  // Split into a new box on column gaps or dark/light background transitions
+                  if (gap > refH * 1.55 || bgChanged) {
+                    clusters.push(cur);
+                    cur = { words: [w], x0: w.x0, y0: w.y0, x1: w.x1, y1: w.y1, isDarkBg: w.col.isDarkBg };
+                  } else {
+                    cur.words.push(w);
+                    cur.x0 = Math.min(cur.x0, w.x0);
+                    cur.y0 = Math.min(cur.y0, w.y0);
+                    cur.x1 = Math.max(cur.x1, w.x1);
+                    cur.y1 = Math.max(cur.y1, w.y1);
+                  }
+                }
+              }
+              if (cur) clusters.push(cur);
+
+              for (const cl of clusters) {
+                // Assemble cluster text with smart CJK spacing
+                let text = "";
+                for (let k = 0; k < cl.words.length; k++) {
+                  const wt = cl.words[k].text;
+                  if (k > 0) {
+                    const prev = text[text.length - 1];
+                    const next = wt[0];
+                    if (!(isCJK(prev) || isCJK(next))) text += " ";
+                  }
+                  text += wt;
+                }
+                const cleaned = cleanOcrText(text);
+                if (!cleaned) continue;
+
+                // Accurate font size from median word height (not giant merged box height!)
+                const heights = cl.words.map(w => w.hPt).sort((a, b) => a - b);
+                const medianHPt = heights[Math.floor(heights.length / 2)] || 10;
+                const boxWPt = (cl.x1 - cl.x0) / scale;
+                const boxHPt = (cl.y1 - cl.y0) / scale;
+
+                let fontSizePt = Math.max(6.5, Math.min(26, medianHPt * 0.72));
+                // Auto-fit font size so text never overflows or wraps awkwardly in LibreOffice
+                let estW = 0;
+                for (let ci = 0; ci < cleaned.length; ci++) {
+                  estW += (isCJK(cleaned[ci]) ? 1.02 : 0.54) * fontSizePt;
+                }
+                if (estW > boxWPt * 1.08 && boxWPt > 12) {
+                  fontSizePt = Math.max(6, fontSizePt * ((boxWPt * 1.05) / estW));
+                  estW = 0;
+                  for (let ci = 0; ci < cleaned.length; ci++) {
+                    estW += (isCJK(cleaned[ci]) ? 1.02 : 0.54) * fontSizePt;
+                  }
+                }
+
+                const xPt = cl.x0 / scale;
+                const yPt = Math.max(0, (cl.y0 / scale) - fontSizePt * 0.12);
+                const finalWPt = Math.min(pageWidthPt - xPt, Math.max(boxWPt * 1.06, estW * 1.08, fontSizePt * 1.6));
+                const finalHPt = Math.max(boxHPt * 1.25, fontSizePt * 1.45);
+                const textColor = cl.isDarkBg ? "FFFFFF" : "000000";
+
+                textBoxes.push({
+                  text: cleaned,
+                  xPt,
+                  yPt,
+                  wPt: finalWPt,
+                  hPt: finalHPt,
+                  fontSizePt,
+                  isBold: cl.isDarkBg || fontSizePt >= 13.5,
+                  textColor,
+                  source: "ocr"
+                });
+
+                ocrRunsForFlow.push({
+                  text: cleaned,
+                  x: xPt,
+                  y: pageHeightPt - yPt - fontSizePt,
+                  width: finalWPt,
+                  fontSize: fontSizePt,
+                  isBold: cl.isDarkBg || fontSizePt >= 13.5,
+                  isItalic: false
+                });
+
+                for (const w of cl.words) wordsToErase.push(w);
+              }
+            }
+
+            // Erase ONLY tight individual word boxes (never gaps between columns or diagrams!)
+            for (const w of wordsToErase) {
+              ctx.fillStyle = w.col.bgCss;
+              ctx.fillRect(Math.max(0, w.x0 - 1), Math.max(0, w.y0), (w.x1 - w.x0) + 2, Math.max(1, w.y1 - w.y0));
             }
 
             for (const r of ocrRunsForFlow) runs.push(r);
@@ -2461,7 +2556,7 @@
               "<wps:wsp><wps:cNvSpPr txBox=\"1\"/>" +
               "<wps:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"" + wEmu + "\" cy=\"" + hEmu + "\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom><a:noFill/><a:ln><a:noFill/></a:ln></wps:spPr>" +
               "<wps:txbx>" + txbxInner + "</wps:txbx>" +
-              "<wps:bodyPr lIns=\"0\" tIns=\"0\" rIns=\"0\" bIns=\"0\" wrap=\"square\" anchor=\"t\"><a:noAutofit/></wps:bodyPr>" +
+              "<wps:bodyPr lIns=\"0\" tIns=\"0\" rIns=\"0\" bIns=\"0\" wrap=\"none\" anchor=\"ctr\"><a:spAutoFit/></wps:bodyPr>" +
               "</wps:wsp></a:graphicData></a:graphic>" +
               "</wp:anchor></w:drawing></mc:Choice>" +
               "<mc:Fallback><w:pict><v:shape id=\"TextBox" + tbId + "\" type=\"#_x0000_t202\" style=\"position:absolute;left:" + box.xPt.toFixed(1) + "pt;top:" + box.yPt.toFixed(1) + "pt;width:" + box.wPt.toFixed(1) + "pt;height:" + box.hPt.toFixed(1) + "pt;z-index:" + relH + "\" filled=\"f\" stroked=\"f\"><v:textbox inset=\"0,0,0,0\">" + txbxInner + "</v:textbox></v:shape></w:pict></mc:Fallback>" +
