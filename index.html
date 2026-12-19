@@ -667,7 +667,7 @@
   <main class="container">
     <header class="header">
       <div>
-        <h1>PDF 轉 Word 轉換器 <span style="font-size:0.72rem;font-weight:600;padding:2px 7px;border-radius:999px;background:#eff6ff;color:#2563eb;border:1px solid #bfdbfe;vertical-align:middle;">v4.9.1 多層備援版</span></h1>
+        <h1>PDF 轉 Word 轉換器 <span style="font-size:0.72rem;font-weight:600;padding:2px 7px;border-radius:999px;background:#eff6ff;color:#2563eb;border:1px solid #bfdbfe;vertical-align:middle;">v4.9.2 最新備援版</span></h1>
         <p>上傳 PDF 檔案，即時轉換為可編輯的 <code class="code-tag">.docx</code> 文件並下載</p>
       </div>
       <div class="privacy-badge">
@@ -2190,6 +2190,7 @@
           { id: "gemini-4-neon", name: "Gemini 4 Neon（旗艦平衡）" },
           { id: "gemini-4-carbon", name: "Gemini 4 Carbon（最強推論・複雜版面）" },
           { id: "gemini-3.8-flash", name: "Gemini 3.8 Flash（高效能主力）" },
+          { id: "gemini-3.6-flash", name: "Gemini 3.6 Flash（穩定快速）" },
           { id: "gemini-3.5-flash-lite", name: "Gemini 3.5 Flash-Lite（極速經濟）" },
           { id: "__custom__", name: "自訂模型 ID..." }
         ]
@@ -2472,7 +2473,7 @@
     }
 
     async function callAIVisionAPIWithRetry(provider, model, apiKey, base64Jpeg, onRetryStatus, signal) {
-      const geminiFallbacks = ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-4-hydrogen", "gemini-2.5-flash", "gemini-2.5-flash-lite"].filter(m => m !== model);
+      const geminiFallbacks = ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-4-hydrogen"].filter(m => m !== model);
       const delays = [2500, 5000, 8000];
       let lastErr = null;
       let curModel = model;
@@ -2491,7 +2492,8 @@
           const isTransient = !isPermanentQuota && (/\((500|502|503|504|429)\)/.test(msg) || /high demand|overloaded|temporarily|rate limit|Failed to fetch|network|not valid JSON|Unexpected token|Unexpected end of JSON|JSON/i.test(msg));
 
           // If Gemini hits 503/limit:0 after first retry, switch to a healthy fallback Gemini model automatically!
-          if (provider === "gemini" && (is503 || isPermanentQuota) && attempt >= 1 && fbIdx < geminiFallbacks.length) {
+          const is404 = /\(404\)|no longer available/i.test(msg);
+          if (provider === "gemini" && (is503 || isPermanentQuota || is404) && (attempt >= 1 || is404) && fbIdx < geminiFallbacks.length) {
             curModel = geminiFallbacks[fbIdx++];
             if (onRetryStatus) {
               onRetryStatus("原模型忙碌，自動切換備援模型 " + curModel + " 繼續辨識...");
