@@ -658,7 +658,7 @@
   <main class="container">
     <header class="header">
       <div>
-        <h1>PDF 轉 Word 轉換器 <span style="font-size:0.72rem;font-weight:600;padding:2px 7px;border-radius:999px;background:#eff6ff;color:#2563eb;border:1px solid #bfdbfe;vertical-align:middle;">v4.0 AI 版</span></h1>
+        <h1>PDF 轉 Word 轉換器 <span style="font-size:0.72rem;font-weight:600;padding:2px 7px;border-radius:999px;background:#eff6ff;color:#2563eb;border:1px solid #bfdbfe;vertical-align:middle;">v4.1 最新模型版</span></h1>
         <p>上傳 PDF 檔案，即時轉換為可編輯的 <code class="code-tag">.docx</code> 文件並下載</p>
       </div>
       <div class="privacy-badge">
@@ -704,7 +704,10 @@
             </svg>
             AI 視覺辨識模型設定（取代傳統離線 OCR）
           </span>
-          <button id="btn-test-ai" type="button" class="btn btn-secondary btn-sm">測試連線</button>
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button id="btn-fetch-models" type="button" class="btn btn-secondary btn-sm" title="直接從官方 API 抓取您的金鑰目前可用的最新模型清單">同步最新模型</button>
+            <button id="btn-test-ai" type="button" class="btn btn-secondary btn-sm">測試連線</button>
+          </div>
         </div>
 
         <div class="ai-grid">
@@ -712,8 +715,8 @@
             <span>AI 平台 / 供應商</span>
             <select id="ai-provider" class="opt-select">
               <option value="gemini" selected>Google Gemini（推薦・座標定位最準）</option>
-              <option value="openai">OpenAI (GPT-4o / GPT-4.1)</option>
-              <option value="anthropic">Anthropic Claude（直連）</option>
+              <option value="openai">OpenAI (GPT-6.3 / GPT-6.2 / GPT-6.1)</option>
+              <option value="anthropic">Anthropic Claude (Opus / Sonnet / Haiku 5.5)</option>
               <option value="openrouter">OpenRouter（多模型整合）</option>
             </select>
           </label>
@@ -725,7 +728,7 @@
 
           <label id="ai-custom-model-wrap" class="ai-field hidden" style="grid-column: 1 / -1;">
             <span>自訂模型 ID</span>
-            <input id="ai-custom-model" type="text" class="ai-input" placeholder="例如：gemini-2.5-flash 或 anthropic/claude-sonnet-4" />
+            <input id="ai-custom-model" type="text" class="ai-input" placeholder="例如：gemini-4-hydrogen、gpt-6.3-astra 或 claude-sonnet-5-5" />
           </label>
 
           <div class="ai-field" style="grid-column: 1 / -1;">
@@ -2156,42 +2159,49 @@
     const AI_PROVIDERS = {
       gemini: {
         label: "Google Gemini",
-        hint: "提示：可至 Google AI Studio (aistudio.google.com) 取得 Gemini API Key。Gemini 2.5 Flash 速度最快且座標定位最精準。",
+        hint: "提示：可至 Google AI Studio (aistudio.google.com) 取得 Gemini API Key。推薦使用最新 Gemini 4 Hydrogen / Neon / Carbon，或點右上角「同步最新模型」抓取帳號可用清單。",
         models: [
-          { id: "gemini-2.5-flash", name: "Gemini 2.5 Flash（推薦・快速高精準）" },
-          { id: "gemini-2.5-pro", name: "Gemini 2.5 Pro（最高精準度・複雜文件）" },
-          { id: "gemini-2.0-flash", name: "Gemini 2.0 Flash（輕量高速）" },
+          { id: "gemini-4-hydrogen", name: "Gemini 4 Hydrogen（推薦・快速高精準）" },
+          { id: "gemini-4-neon", name: "Gemini 4 Neon（旗艦平衡）" },
+          { id: "gemini-4-carbon", name: "Gemini 4 Carbon（最強推論・複雜版面）" },
+          { id: "gemini-3.8-flash", name: "Gemini 3.8 Flash（高效能主力）" },
+          { id: "gemini-3.5-flash-lite", name: "Gemini 3.5 Flash-Lite（極速經濟）" },
           { id: "__custom__", name: "自訂模型 ID..." }
         ]
       },
       openai: {
         label: "OpenAI",
-        hint: "提示：請輸入 OpenAI API Key (sk-...)。GPT-4o / GPT-4.1 支援高解析度中文視覺辨識。",
+        hint: "提示：請輸入 OpenAI API Key (sk-...)。支援最新 GPT-6.3 Astra、GPT-6.2 Sol、GPT-6.1 Terra 視覺推理模型。",
         models: [
-          { id: "gpt-4o", name: "GPT-4o（高精準視覺）" },
-          { id: "gpt-4.1", name: "GPT-4.1（進階版面理解）" },
-          { id: "gpt-4o-mini", name: "GPT-4o mini（經濟快速）" },
+          { id: "gpt-6.3-astra", name: "GPT-6.3 Astra（最新旗艦・視覺與複雜文件）" },
+          { id: "gpt-6.2-sol", name: "GPT-6.2 Sol（主力全能）" },
+          { id: "gpt-6.1-terra", name: "GPT-6.1 Terra（快速視覺推理・推薦）" },
+          { id: "gpt-6.1-sol", name: "GPT-6.1 Sol（高性價比全能）" },
+          { id: "gpt-6-luna", name: "GPT-6 Luna（輕量高速）" },
           { id: "__custom__", name: "自訂模型 ID..." }
         ]
       },
       anthropic: {
         label: "Anthropic Claude",
-        hint: "提示：請輸入 Anthropic API Key (sk-ant-...)。瀏覽器直連模式已啟用官方 CORS 標頭。",
+        hint: "提示：請輸入 Anthropic API Key (sk-ant-...)。支援最新 Claude 5.5 系列（Opus / Sonnet / Haiku 5.5）瀏覽器直連。",
         models: [
-          { id: "claude-sonnet-4-20250514", name: "Claude Sonnet 4（極佳繁中還原）" },
-          { id: "claude-3-5-sonnet-latest", name: "Claude 3.5 Sonnet" },
-          { id: "claude-3-5-haiku-latest", name: "Claude 3.5 Haiku（快速）" },
+          { id: "claude-sonnet-5-5", name: "Claude Sonnet 5.5（推薦・速度與精度最佳平衡）" },
+          { id: "claude-opus-5-5", name: "Claude Opus 5.5（最強旗艦・繁中公文與長文件）" },
+          { id: "claude-haiku-5-5", name: "Claude Haiku 5.5（極速經濟）" },
+          { id: "claude-fable-5-1", name: "Claude Fable 5.1" },
           { id: "__custom__", name: "自訂模型 ID..." }
         ]
       },
       openrouter: {
         label: "OpenRouter",
-        hint: "提示：使用單一 OpenRouter API Key (sk-or-...) 即可自由切換 Claude、Gemini、GPT、Qwen 等多款頂尖視覺模型。",
+        hint: "提示：使用單一 OpenRouter API Key (sk-or-...) 即可自由切換最新 Gemini 4、Claude 5.5、GPT-6.3 等模型，亦可點擊「同步最新模型」。",
         models: [
-          { id: "google/gemini-2.5-flash", name: "Google Gemini 2.5 Flash (OpenRouter)" },
-          { id: "anthropic/claude-sonnet-4", name: "Anthropic Claude Sonnet 4 (OpenRouter)" },
-          { id: "openai/gpt-4o", name: "OpenAI GPT-4o (OpenRouter)" },
-          { id: "qwen/qwen2.5-vl-72b-instruct", name: "Qwen 2.5 VL 72B（中英視覺強項）" },
+          { id: "google/gemini-4-hydrogen", name: "Gemini 4 Hydrogen (OpenRouter)" },
+          { id: "google/gemini-4-carbon", name: "Gemini 4 Carbon (OpenRouter)" },
+          { id: "anthropic/claude-sonnet-5-5", name: "Claude Sonnet 5.5 (OpenRouter)" },
+          { id: "anthropic/claude-opus-5-5", name: "Claude Opus 5.5 (OpenRouter)" },
+          { id: "openai/gpt-6.3-astra", name: "GPT-6.3 Astra (OpenRouter)" },
+          { id: "openai/gpt-6.1-terra", name: "GPT-6.1 Terra (OpenRouter)" },
           { id: "__custom__", name: "自訂模型 ID..." }
         ]
       }
@@ -2360,6 +2370,57 @@
       }
 
       throw new Error("不支援的 AI 平台：" + provider);
+    }
+
+    async function fetchLiveModels(provider, apiKey) {
+      if (!apiKey && provider !== "openrouter") throw new Error("請先輸入 API Key 再同步可用模型清單");
+      if (provider === "gemini") {
+        const resp = await fetch("https://generativelanguage.googleapis.com/v1beta/models?key=" + encodeURIComponent(apiKey));
+        const json = await resp.json().catch(() => ({}));
+        if (!resp.ok) throw new Error(json?.error?.message || ("HTTP " + resp.status));
+        return (json.models || [])
+          .filter(m => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes("generateContent"))
+          .map(m => {
+            const id = String(m.name || "").replace(/^models\//, "");
+            return { id, name: (m.displayName ? m.displayName + " (" + id + ")" : id) };
+          })
+          .filter(m => !/embedding|tts|live|imagen|veo|aqa/i.test(m.id))
+          .reverse();
+      }
+      if (provider === "openai") {
+        const resp = await fetch("https://api.openai.com/v1/models", { headers: { Authorization: "Bearer " + apiKey } });
+        const json = await resp.json().catch(() => ({}));
+        if (!resp.ok) throw new Error(json?.error?.message || ("HTTP " + resp.status));
+        return (json.data || [])
+          .filter(m => /^gpt-|^o[1-9]/i.test(m.id) && !/audio|realtime|tts|whisper|image|search|transcribe|embedding/i.test(m.id))
+          .sort((a, b) => (b.created || 0) - (a.created || 0))
+          .slice(0, 30)
+          .map(m => ({ id: m.id, name: m.id }));
+      }
+      if (provider === "anthropic") {
+        const resp = await fetch("https://api.anthropic.com/v1/models", {
+          headers: {
+            "x-api-key": apiKey,
+            "anthropic-version": "2023-06-01",
+            "anthropic-dangerous-direct-browser-access": "true"
+          }
+        });
+        const json = await resp.json().catch(() => ({}));
+        if (!resp.ok) throw new Error(json?.error?.message || ("HTTP " + resp.status));
+        return (json.data || []).map(m => ({ id: m.id, name: m.display_name ? m.display_name + " (" + m.id + ")" : m.id }));
+      }
+      if (provider === "openrouter") {
+        const headers = apiKey ? { Authorization: "Bearer " + apiKey } : {};
+        const resp = await fetch("https://openrouter.ai/api/v1/models", { headers });
+        const json = await resp.json().catch(() => ({}));
+        if (!resp.ok) throw new Error(json?.error?.message || ("HTTP " + resp.status));
+        return (json.data || [])
+          .filter(m => m.architecture && Array.isArray(m.architecture.input_modalities) ? m.architecture.input_modalities.includes("image") : /vision|gemini|claude|gpt-|qwen/i.test(m.id))
+          .sort((a, b) => (b.created || 0) - (a.created || 0))
+          .slice(0, 40)
+          .map(m => ({ id: m.id, name: m.name ? m.name + " (" + m.id + ")" : m.id }));
+      }
+      return [];
     }
 
     async function testAIConnection(provider, model, apiKey) {
@@ -2947,6 +3008,7 @@
     const btnToggleKey = document.getElementById("btn-toggle-key");
     const btnClearKey = document.getElementById("btn-clear-key");
     const btnTestAi = document.getElementById("btn-test-ai");
+    const btnFetchModels = document.getElementById("btn-fetch-models");
 
     function getSelectedModelId() {
       return aiModelEl.value === "__custom__" ? aiCustomModelEl.value.trim() : aiModelEl.value;
@@ -2994,6 +3056,35 @@
       try { localStorage.removeItem("pdf2word_apikey_" + aiProviderEl.value); } catch (_) {}
       statusText.textContent = "已清除此平台的本機 API Key";
     });
+    btnFetchModels.addEventListener("click", async () => {
+      hideAlert();
+      const origTxt = btnFetchModels.textContent;
+      btnFetchModels.disabled = true;
+      btnFetchModels.textContent = "同步中...";
+      try {
+        const liveList = await fetchLiveModels(aiProviderEl.value, aiApiKeyEl.value.trim());
+        if (!liveList.length) throw new Error("未取得任何支援視覺對話的模型");
+        aiModelEl.innerHTML = "";
+        for (const m of liveList) {
+          const opt = document.createElement("option");
+          opt.value = m.id;
+          opt.textContent = m.name;
+          aiModelEl.appendChild(opt);
+        }
+        const customOpt = document.createElement("option");
+        customOpt.value = "__custom__";
+        customOpt.textContent = "自訂模型 ID...";
+        aiModelEl.appendChild(customOpt);
+        aiCustomModelWrap.classList.add("hidden");
+        showAlert("success", "已從官方 API 同步 " + liveList.length + " 個最新可用模型！");
+      } catch (err) {
+        showAlert("error", "同步模型清單失敗：" + (err && err.message ? err.message : "請確認 API Key"));
+      } finally {
+        btnFetchModels.disabled = false;
+        btnFetchModels.textContent = origTxt;
+      }
+    });
+
     btnTestAi.addEventListener("click", async () => {
       hideAlert();
       const origTxt = btnTestAi.textContent;
