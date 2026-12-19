@@ -667,7 +667,7 @@
   <main class="container">
     <header class="header">
       <div>
-        <h1>PDF 轉 Word 轉換器 <span style="font-size:0.72rem;font-weight:600;padding:2px 7px;border-radius:999px;background:#eff6ff;color:#2563eb;border:1px solid #bfdbfe;vertical-align:middle;">v4.8 上下左右對齊版</span></h1>
+        <h1>PDF 轉 Word 轉換器 <span style="font-size:0.72rem;font-weight:600;padding:2px 7px;border-radius:999px;background:#eff6ff;color:#2563eb;border:1px solid #bfdbfe;vertical-align:middle;">v4.9 智慧備援防中斷版</span></h1>
         <p>上傳 PDF 檔案，即時轉換為可編輯的 <code class="code-tag">.docx</code> 文件並下載</p>
       </div>
       <div class="privacy-badge">
@@ -2472,24 +2472,40 @@
     }
 
     async function callAIVisionAPIWithRetry(provider, model, apiKey, base64Jpeg, onRetryStatus, signal) {
-      const delays = [3000, 6000, 10000];
+      const geminiFallbacks = ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-4-hydrogen"].filter(m => m !== model);
+      const delays = [2500, 5000, 8000];
       let lastErr = null;
-      for (let attempt = 0; attempt <= delays.length; attempt++) {
+      let curModel = model;
+      let fbIdx = 0;
+
+      for (let attempt = 0; attempt <= delays.length + (provider === "gemini" ? geminiFallbacks.length : 0); attempt++) {
         if (signal && signal.aborted) throw createAbortError();
         try {
-          return await callAIVisionAPI(provider, model, apiKey, base64Jpeg, signal);
+          return await callAIVisionAPI(provider, curModel, apiKey, base64Jpeg, signal);
         } catch (err) {
           if ((err && err.name === "AbortError") || (signal && signal.aborted)) throw createAbortError();
           lastErr = err;
           const msg = String(err && err.message ? err.message : err);
           const isPermanentQuota = /limit:\s*0/i.test(msg);
+          const is503 = /\(503\)|high demand|overloaded/i.test(msg);
           const isTransient = !isPermanentQuota && (/\((500|502|503|504|429)\)/.test(msg) || /high demand|overloaded|temporarily|rate limit|Failed to fetch|network|not valid JSON|Unexpected token|Unexpected end of JSON|JSON/i.test(msg));
-          if (!isTransient || attempt === delays.length) {
+
+          // If Gemini hits 503/limit:0 after first retry, switch to a healthy fallback Gemini model automatically!
+          if (provider === "gemini" && (is503 || isPermanentQuota) && attempt >= 1 && fbIdx < geminiFallbacks.length) {
+            curModel = geminiFallbacks[fbIdx++];
+            if (onRetryStatus) {
+              onRetryStatus("原模型忙碌，自動切換備援模型 " + curModel + " 繼續辨識...");
+            }
+            await abortableSleep(1200, signal);
+            continue;
+          }
+
+          if (!isTransient || attempt >= delays.length) {
             throw err;
           }
-          const waitMs = delays[attempt];
+          const waitMs = delays[attempt] || 6000;
           if (onRetryStatus) {
-            onRetryStatus("伺服器暫時忙碌，將在 " + Math.round(waitMs / 1000) + " 秒後自動重試（第 " + (attempt + 1) + " / " + delays.length + " 次）...");
+            onRetryStatus(curModel + " 暫時忙碌，將在 " + Math.round(waitMs / 1000) + " 秒後自動重試（第 " + (attempt + 1) + " 次）...");
           }
           await abortableSleep(waitMs, signal);
         }
@@ -2797,7 +2813,7 @@
       }
 
       // Step B: Process up to 3 pages in parallel with AI Vision!
-      const CONCURRENCY = Math.min(3, numPages);
+      const CONCURRENCY = Math.min(2, numPages);
       let nextIdx = 0;
       let doneCount = 0;
 
