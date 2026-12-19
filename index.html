@@ -301,6 +301,15 @@
       font-size: 0.8rem;
     }
     .btn-sm svg { width: 14px; height: 14px; }
+    .btn-danger {
+      background: var(--error-soft);
+      color: var(--error);
+      border-color: var(--error-border);
+    }
+    .btn-danger:hover:not(:disabled) {
+      background: #fee2e2;
+      border-color: var(--error);
+    }
     .btn-ghost {
       background: transparent;
       color: var(--text-soft);
@@ -658,7 +667,7 @@
   <main class="container">
     <header class="header">
       <div>
-        <h1>PDF 轉 Word 轉換器 <span style="font-size:0.72rem;font-weight:600;padding:2px 7px;border-radius:999px;background:#eff6ff;color:#2563eb;border:1px solid #bfdbfe;vertical-align:middle;">v4.5 極速平行版</span></h1>
+        <h1>PDF 轉 Word 轉換器 <span style="font-size:0.72rem;font-weight:600;padding:2px 7px;border-radius:999px;background:#eff6ff;color:#2563eb;border:1px solid #bfdbfe;vertical-align:middle;">v4.6 可中斷版</span></h1>
         <p>上傳 PDF 檔案，即時轉換為可編輯的 <code class="code-tag">.docx</code> 文件並下載</p>
       </div>
       <div class="privacy-badge">
@@ -794,6 +803,13 @@
             <path opacity="0.85" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path>
           </svg>
           <span id="btn-convert-label">開始轉換成 Word</span>
+        </button>
+
+        <button id="btn-cancel" type="button" class="btn btn-danger hidden">
+          <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 6h12v12H6z" />
+          </svg>
+          <span>停止轉換</span>
         </button>
 
         <button id="btn-download" type="button" class="btn btn-success hidden">
@@ -2373,13 +2389,33 @@
       }
     }
 
-    async function callAIVisionAPIWithRetry(provider, model, apiKey, base64Jpeg, onRetryStatus) {
+    function createAbortError() {
+      const err = new Error("使用者已手動停止轉換");
+      err.name = "AbortError";
+      return err;
+    }
+
+    function abortableSleep(ms, signal) {
+      return new Promise((resolve, reject) => {
+        if (signal && signal.aborted) return reject(createAbortError());
+        const onAbort = () => { clearTimeout(t); reject(createAbortError()); };
+        const t = setTimeout(() => {
+          if (signal) signal.removeEventListener("abort", onAbort);
+          resolve();
+        }, ms);
+        if (signal) signal.addEventListener("abort", onAbort, { once: true });
+      });
+    }
+
+    async function callAIVisionAPIWithRetry(provider, model, apiKey, base64Jpeg, onRetryStatus, signal) {
       const delays = [3000, 6000, 10000];
       let lastErr = null;
       for (let attempt = 0; attempt <= delays.length; attempt++) {
+        if (signal && signal.aborted) throw createAbortError();
         try {
-          return await callAIVisionAPI(provider, model, apiKey, base64Jpeg);
+          return await callAIVisionAPI(provider, model, apiKey, base64Jpeg, signal);
         } catch (err) {
+          if ((err && err.name === "AbortError") || (signal && signal.aborted)) throw createAbortError();
           lastErr = err;
           const msg = String(err && err.message ? err.message : err);
           const isPermanentQuota = /limit:\s*0/i.test(msg);
@@ -2391,13 +2427,13 @@
           if (onRetryStatus) {
             onRetryStatus("伺服器暫時忙碌，將在 " + Math.round(waitMs / 1000) + " 秒後自動重試（第 " + (attempt + 1) + " / " + delays.length + " 次）...");
           }
-          await new Promise(r => setTimeout(r, waitMs));
+          await abortableSleep(waitMs, signal);
         }
       }
       throw lastErr;
     }
 
-    async function callAIVisionAPI(provider, model, apiKey, base64Jpeg) {
+    async function callAIVisionAPI(provider, model, apiKey, base64Jpeg, signal) {
       if (!apiKey) throw new Error("請先輸入 " + (AI_PROVIDERS[provider]?.label || provider) + " 的 API Key。");
       if (!model) throw new Error("請選擇或輸入有效的 AI 模型名稱。");
 
@@ -2447,10 +2483,10 @@
           });
         };
 
-        let resp = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: buildGeminiBody(true) });
+        let resp = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: buildGeminiBody(true), signal });
         let json = await resp.json().catch(() => ({}));
         if (!resp.ok && resp.status === 400 && /thinking/i.test(String(json?.error?.message || ""))) {
-          resp = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: buildGeminiBody(false) });
+          resp = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: buildGeminiBody(false), signal });
           json = await resp.json().catch(() => ({}));
         }
         if (!resp.ok) {
@@ -2486,7 +2522,7 @@
         };
         if (provider === "openai") body.response_format = { type: "json_object" };
 
-        const resp = await fetch(url, { method: "POST", headers, body: JSON.stringify(body) });
+        const resp = await fetch(url, { method: "POST", headers, body: JSON.stringify(body), signal });
         const json = await resp.json().catch(() => ({}));
         if (!resp.ok) {
           throw new Error((provider === "openai" ? "OpenAI" : "OpenRouter") + " API 錯誤 (" + resp.status + ")：" + (json?.error?.message || resp.statusText));
@@ -2515,7 +2551,8 @@
                 { type: "text", text: AI_VISION_PROMPT }
               ]
             }]
-          })
+          }),
+          signal
         });
         const json = await resp.json().catch(() => ({}));
         if (!resp.ok) {
@@ -2652,7 +2689,9 @@
 
       // Step A: Render all PDF pages locally first (super fast, <1s total)
       onProgress(8, "正在快速渲染 " + numPages + " 頁預覽圖...");
+      const signal = options.signal;
       for (let pageNum = 1; pageNum <= numPages; pageNum++) {
+        if (signal && signal.aborted) throw createAbortError();
         const page = await pdfDoc.getPage(pageNum);
         const vp1 = page.getViewport({ scale: 1.0 });
         const pageWidthPt = vp1.width;
@@ -2708,6 +2747,7 @@
 
       async function workerLoop() {
         while (true) {
+          if (signal && signal.aborted) throw createAbortError();
           const idx = nextIdx++;
           if (idx >= numPages) break;
           const rp = renderedPages[idx];
@@ -2718,7 +2758,8 @@
             options.aiModel,
             options.aiApiKey,
             base64Jpeg,
-            (retryMsg) => updateParallelProgress("第 " + pageNum + " 頁：" + retryMsg)
+            (retryMsg) => updateParallelProgress("第 " + pageNum + " 頁：" + retryMsg),
+            signal
           );
           const rawBlocks = Array.isArray(aiResult?.blocks) ? aiResult.blocks : [];
           const aiHasGraphics = Boolean(aiResult?.has_graphics);
@@ -3186,6 +3227,8 @@
     const btnChangeFile = document.getElementById("btn-change-file");
     const btnClearFile = document.getElementById("btn-clear-file");
     const btnConvert = document.getElementById("btn-convert");
+    const btnCancel = document.getElementById("btn-cancel");
+    let currentAbortController = null;
     const btnConvertLabel = document.getElementById("btn-convert-label");
     const convertIcon = document.getElementById("convert-icon");
     const convertSpinner = document.getElementById("convert-spinner");
@@ -3372,7 +3415,11 @@
       fileInput.value = "";
       fileInfo.classList.add("hidden");
       dropzone.classList.remove("hidden");
+      if (currentAbortController) { try { currentAbortController.abort(); } catch (_) {} }
+      currentAbortController = new AbortController();
       btnConvert.disabled = true;
+      btnCancel.classList.remove("hidden");
+      btnCancel.disabled = false;
       btnDownload.classList.add("hidden");
       btnCopyWord.classList.add("hidden");
       sandboxNotice.classList.add("hidden");
@@ -3667,6 +3714,7 @@
             aiProvider: aiProviderEl.value,
             aiModel: getSelectedModelId(),
             aiApiKey: aiApiKeyEl.value.trim(),
+            signal: currentAbortController.signal,
             mergeLines: optMergeLines.checked,
             detectHeadings: optDetectHeadings.checked
           },
@@ -3703,14 +3751,30 @@
         }
         fileMetaEl.textContent = formatBytes(selectedFile.size) + "・共 " + pages.length + " 頁";
       } catch (err) {
-        console.error(err);
-        showAlert("error", "轉換失敗：" + (err && err.message ? err.message : "無法解析此 PDF 檔案"));
-        statusText.textContent = "轉換失敗";
+        if (err && err.name === "AbortError") {
+          showAlert("warning", "已手動停止轉換。您可以調整模型或設定後重新點擊「重新轉換」。");
+          statusText.textContent = "已停止轉換";
+          progressDetail.textContent = "轉換已中止";
+        } else {
+          console.error(err);
+          showAlert("error", "轉換失敗：" + (err && err.message ? err.message : "無法解析此 PDF 檔案"));
+          statusText.textContent = "轉換失敗";
+        }
       } finally {
+        currentAbortController = null;
         btnConvert.disabled = false;
+        btnCancel.classList.add("hidden");
         convertIcon.classList.remove("hidden");
         convertSpinner.classList.add("hidden");
         btnConvertLabel.textContent = "重新轉換";
+      }
+    });
+
+    btnCancel.addEventListener("click", () => {
+      if (currentAbortController) {
+        btnCancel.disabled = true;
+        statusText.textContent = "正在停止轉換...";
+        currentAbortController.abort();
       }
     });
 
