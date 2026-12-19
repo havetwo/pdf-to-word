@@ -658,7 +658,7 @@
   <main class="container">
     <header class="header">
       <div>
-        <h1>PDF 轉 Word 轉換器 <span style="font-size:0.72rem;font-weight:600;padding:2px 7px;border-radius:999px;background:#eff6ff;color:#2563eb;border:1px solid #bfdbfe;vertical-align:middle;">v4.2 智慧精準版</span></h1>
+        <h1>PDF 轉 Word 轉換器 <span style="font-size:0.72rem;font-weight:600;padding:2px 7px;border-radius:999px;background:#eff6ff;color:#2563eb;border:1px solid #bfdbfe;vertical-align:middle;">v4.3 自動重試版</span></h1>
         <p>上傳 PDF 檔案，即時轉換為可編輯的 <code class="code-tag">.docx</code> 文件並下載</p>
       </div>
       <div class="privacy-badge">
@@ -2354,6 +2354,30 @@
       return JSON.parse(s);
     }
 
+    async function callAIVisionAPIWithRetry(provider, model, apiKey, base64Jpeg, onRetryStatus) {
+      const delays = [3000, 6000, 10000];
+      let lastErr = null;
+      for (let attempt = 0; attempt <= delays.length; attempt++) {
+        try {
+          return await callAIVisionAPI(provider, model, apiKey, base64Jpeg);
+        } catch (err) {
+          lastErr = err;
+          const msg = String(err && err.message ? err.message : err);
+          const isPermanentQuota = /limit:\s*0/i.test(msg);
+          const isTransient = !isPermanentQuota && (/\((500|502|503|504|429)\)/.test(msg) || /high demand|overloaded|temporarily|rate limit|Failed to fetch|network/i.test(msg));
+          if (!isTransient || attempt === delays.length) {
+            throw err;
+          }
+          const waitMs = delays[attempt];
+          if (onRetryStatus) {
+            onRetryStatus("伺服器暫時忙碌，將在 " + Math.round(waitMs / 1000) + " 秒後自動重試（第 " + (attempt + 1) + " / " + delays.length + " 次）...");
+          }
+          await new Promise(r => setTimeout(r, waitMs));
+        }
+      }
+      throw lastErr;
+    }
+
     async function callAIVisionAPI(provider, model, apiKey, base64Jpeg) {
       if (!apiKey) throw new Error("請先輸入 " + (AI_PROVIDERS[provider]?.label || provider) + " 的 API Key。");
       if (!model) throw new Error("請選擇或輸入有效的 AI 模型名稱。");
@@ -2601,7 +2625,13 @@
         const origDataUrl = origCanvas.toDataURL("image/jpeg", 0.85);
         const base64Jpeg = origDataUrl.split(",")[1];
 
-        const aiResult = await callAIVisionAPI(options.aiProvider, options.aiModel, options.aiApiKey, base64Jpeg);
+        const aiResult = await callAIVisionAPIWithRetry(
+          options.aiProvider,
+          options.aiModel,
+          options.aiApiKey,
+          base64Jpeg,
+          (retryMsg) => onProgress(pctBase, "第 " + pageNum + " / " + numPages + " 頁：" + retryMsg)
+        );
         const rawBlocks = Array.isArray(aiResult?.blocks) ? aiResult.blocks : [];
         const aiHasGraphics = Boolean(aiResult?.has_graphics);
         const bgMode = options.bgMode || "auto";
