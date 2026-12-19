@@ -584,22 +584,88 @@
       border-color: var(--primary);
       color: #ffffff;
     }
+
+    .ai-panel {
+      margin-top: 16px;
+      padding: 16px;
+      border-radius: var(--radius-md);
+      background: var(--primary-soft);
+      border: 1px solid #bfdbfe;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .ai-panel-header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .ai-panel-title {
+      font-size: 0.9rem;
+      font-weight: 700;
+      color: var(--primary-hover);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .ai-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px 14px;
+    }
+    @media (max-width: 640px) {
+      .ai-grid { grid-template-columns: 1fr; }
+    }
+    .ai-field {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      font-size: 0.82rem;
+      color: var(--text);
+      font-weight: 500;
+    }
+    .ai-input-row {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+    }
+    .ai-input {
+      flex: 1;
+      min-width: 0;
+      font-size: 0.84rem;
+      padding: 7px 10px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--text);
+      font-family: inherit;
+    }
+    .ai-input:focus {
+      outline: 2px solid var(--primary);
+      outline-offset: 1px;
+    }
+    .ai-hint {
+      font-size: 0.76rem;
+      color: var(--text-soft);
+      margin: 0;
+    }
   </style>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
-  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
 </head>
 <body>
   <main class="container">
     <header class="header">
       <div>
-        <h1>PDF 轉 Word 轉換器 <span style="font-size:0.72rem;font-weight:600;padding:2px 7px;border-radius:999px;background:#eff6ff;color:#2563eb;border:1px solid #bfdbfe;vertical-align:middle;">v3.1</span></h1>
+        <h1>PDF 轉 Word 轉換器 <span style="font-size:0.72rem;font-weight:600;padding:2px 7px;border-radius:999px;background:#eff6ff;color:#2563eb;border:1px solid #bfdbfe;vertical-align:middle;">v4.0 AI 版</span></h1>
         <p>上傳 PDF 檔案，即時轉換為可編輯的 <code class="code-tag">.docx</code> 文件並下載</p>
       </div>
       <div class="privacy-badge">
         <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true">
           <path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75m-3-7.036A11.959 11.959 0 013.598 6 11.99 11.99 0 003 9.749c0 5.592 3.824 10.29 9 11.623 5.176-1.332 9-6.03 9-11.622 0-1.31-.21-2.571-.598-3.751h-.152c-3.196 0-6.1-1.248-8.25-3.285z" />
         </svg>
-        <span>本機瀏覽器轉換・不上傳伺服器</span>
+        <span>多款 AI 視覺模型精準辨識・支援並排校對</span>
       </div>
     </header>
 
@@ -629,21 +695,57 @@
         </div>
       </div>
 
+      <!-- AI Model Configuration Panel -->
+      <div class="ai-panel" aria-label="AI 視覺模型設定">
+        <div class="ai-panel-header">
+          <span class="ai-panel-title">
+            <svg width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M9.813 15.904L9 18.75l-.813-2.846a4.5 4.5 0 00-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 003.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 003.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 00-3.09 3.09z" />
+            </svg>
+            AI 視覺辨識模型設定（取代傳統離線 OCR）
+          </span>
+          <button id="btn-test-ai" type="button" class="btn btn-secondary btn-sm">測試連線</button>
+        </div>
+
+        <div class="ai-grid">
+          <label class="ai-field">
+            <span>AI 平台 / 供應商</span>
+            <select id="ai-provider" class="opt-select">
+              <option value="gemini" selected>Google Gemini（推薦・座標定位最準）</option>
+              <option value="openai">OpenAI (GPT-4o / GPT-4.1)</option>
+              <option value="anthropic">Anthropic Claude（直連）</option>
+              <option value="openrouter">OpenRouter（多模型整合）</option>
+            </select>
+          </label>
+
+          <label class="ai-field">
+            <span>選擇模型</span>
+            <select id="ai-model" class="opt-select"></select>
+          </label>
+
+          <label id="ai-custom-model-wrap" class="ai-field hidden" style="grid-column: 1 / -1;">
+            <span>自訂模型 ID</span>
+            <input id="ai-custom-model" type="text" class="ai-input" placeholder="例如：gemini-2.5-flash 或 anthropic/claude-sonnet-4" />
+          </label>
+
+          <div class="ai-field" style="grid-column: 1 / -1;">
+            <label for="ai-apikey">API Key（僅儲存在您的瀏覽器本機，不會上傳至任何第三方伺服器）</label>
+            <div class="ai-input-row">
+              <input id="ai-apikey" type="password" class="ai-input" autocomplete="off" placeholder="請貼上對應平台的 API Key..." />
+              <button id="btn-toggle-key" type="button" class="btn btn-secondary btn-sm">顯示</button>
+              <button id="btn-clear-key" type="button" class="btn btn-ghost">清除</button>
+            </div>
+          </div>
+        </div>
+        <p id="ai-hint-text" class="ai-hint">提示：Gemini API 可至 Google AI Studio 免費申請金鑰，對繁體中文公文與雙欄說明書的排版定位最精準。</p>
+      </div>
+
       <div class="options-grid">
         <label class="opt-select-wrap" style="grid-column: 1 / -1;">
           <span style="flex-shrink:0; font-weight:600; color:var(--text);">轉換模式：</span>
           <select id="opt-mode" class="opt-select">
-            <option value="layout" selected>保留原排版與圖片＋可編輯文字方塊（推薦・適用說明書／雙欄／掃描檔）</option>
+            <option value="layout" selected>保留原排版與圖片＋可編輯文字方塊（推薦・適用公文／說明書／雙欄）</option>
             <option value="flow">純文字流式排版（標準段落與標題・適合純文章／報告）</option>
-          </select>
-        </label>
-        <label class="opt-select-wrap">
-          <span style="flex-shrink:0;">OCR 辨識語言：</span>
-          <select id="opt-ocr-lang" class="opt-select">
-            <option value="chi_tra+eng" selected>繁體中文 + 英文</option>
-            <option value="chi_sim+eng">簡體中文 + 英文</option>
-            <option value="eng">純英文</option>
-            <option value="jpn+eng">日文 + 英文</option>
           </select>
         </label>
         <label class="opt-select-wrap">
@@ -658,20 +760,16 @@
           </select>
         </label>
         <label class="opt-check">
+          <input id="opt-page-breaks" type="checkbox" checked />
+          <span>保留原文件分頁符號</span>
+        </label>
+        <label class="opt-check">
           <input id="opt-merge-lines" type="checkbox" checked />
           <span>智慧合併同一段落換行（流式模式）</span>
         </label>
         <label class="opt-check">
           <input id="opt-detect-headings" type="checkbox" checked />
           <span>自動偵測標題層級 H1–H3（流式模式）</span>
-        </label>
-        <label class="opt-check">
-          <input id="opt-page-breaks" type="checkbox" checked />
-          <span>保留原文件分頁符號</span>
-        </label>
-        <label class="opt-check">
-          <input id="opt-force-ocr" type="checkbox" />
-          <span>強制啟用 OCR（文字亂碼或轉外框時勾選）</span>
         </label>
       </div>
 
@@ -797,7 +895,7 @@
     </section>
 
     <footer class="footer">
-      <p>提示：本工具全程於您的瀏覽器本機運作，支援標準文字型 PDF（含中英文、標題層級、粗體與分頁）。點擊預覽區文字可直接編輯，下載將自動套用修改。若 PDF 為純圖片掃描檔（無內嵌文字層），建議先使用 OCR 工具辨識文字後再進行轉換。</p>
+      <p>提示：本工具已全面升級為 AI 視覺模型辨識（支援 Google Gemini、OpenAI、Anthropic Claude、OpenRouter），API Key 僅保存在您的瀏覽器本機並直連官方 API。轉換完成後可於並排校對區直接微調文字與位置，再一鍵下載 Word (.docx)。</p>
     </footer>
   </main>
 
@@ -2055,18 +2153,61 @@
       return structuredPages;
     }
 
-    function cleanOcrText(str) {
-      if (!str) return "";
-      let s = str.replace(/\s+/g, " ").trim();
-      // Remove spurious spaces between CJK characters introduced by Tesseract
-      const cjk = "[\\u3000-\\u9FFF\\uF900-\\uFAFF\\uFF00-\\uFFEF]";
-      const re = new RegExp("(" + cjk + ")\\s+(?=" + cjk + ")", "g");
-      s = s.replace(re, "$1");
-      // Remove spaces before CJK punctuation
-      s = s.replace(/\s+([，。、；：！？）》」』】])/g, "$1");
-      s = s.replace(/([（《「『【])\s+/g, "$1");
-      return s;
-    }
+    const AI_PROVIDERS = {
+      gemini: {
+        label: "Google Gemini",
+        hint: "提示：可至 Google AI Studio (aistudio.google.com) 取得 Gemini API Key。Gemini 2.5 Flash 速度最快且座標定位最精準。",
+        models: [
+          { id: "gemini-2.5-flash", name: "Gemini 2.5 Flash（推薦・快速高精準）" },
+          { id: "gemini-2.5-pro", name: "Gemini 2.5 Pro（最高精準度・複雜文件）" },
+          { id: "gemini-2.0-flash", name: "Gemini 2.0 Flash（輕量高速）" },
+          { id: "__custom__", name: "自訂模型 ID..." }
+        ]
+      },
+      openai: {
+        label: "OpenAI",
+        hint: "提示：請輸入 OpenAI API Key (sk-...)。GPT-4o / GPT-4.1 支援高解析度中文視覺辨識。",
+        models: [
+          { id: "gpt-4o", name: "GPT-4o（高精準視覺）" },
+          { id: "gpt-4.1", name: "GPT-4.1（進階版面理解）" },
+          { id: "gpt-4o-mini", name: "GPT-4o mini（經濟快速）" },
+          { id: "__custom__", name: "自訂模型 ID..." }
+        ]
+      },
+      anthropic: {
+        label: "Anthropic Claude",
+        hint: "提示：請輸入 Anthropic API Key (sk-ant-...)。瀏覽器直連模式已啟用官方 CORS 標頭。",
+        models: [
+          { id: "claude-sonnet-4-20250514", name: "Claude Sonnet 4（極佳繁中還原）" },
+          { id: "claude-3-5-sonnet-latest", name: "Claude 3.5 Sonnet" },
+          { id: "claude-3-5-haiku-latest", name: "Claude 3.5 Haiku（快速）" },
+          { id: "__custom__", name: "自訂模型 ID..." }
+        ]
+      },
+      openrouter: {
+        label: "OpenRouter",
+        hint: "提示：使用單一 OpenRouter API Key (sk-or-...) 即可自由切換 Claude、Gemini、GPT、Qwen 等多款頂尖視覺模型。",
+        models: [
+          { id: "google/gemini-2.5-flash", name: "Google Gemini 2.5 Flash (OpenRouter)" },
+          { id: "anthropic/claude-sonnet-4", name: "Anthropic Claude Sonnet 4 (OpenRouter)" },
+          { id: "openai/gpt-4o", name: "OpenAI GPT-4o (OpenRouter)" },
+          { id: "qwen/qwen2.5-vl-72b-instruct", name: "Qwen 2.5 VL 72B（中英視覺強項）" },
+          { id: "__custom__", name: "自訂模型 ID..." }
+        ]
+      }
+    };
+
+    const AI_VISION_PROMPT = [
+      "You are a precision document OCR and layout extraction engine.",
+      "Analyze this PDF page image and extract EVERY SINGLE visible text line or independent text segment with its exact bounding box.",
+      "Rules:",
+      "1. Transcribe 100% of visible text accurately in its original language (Traditional Chinese / English / numbers / full-width Chinese punctuation like ，。、；：！？（）「」). Do NOT omit headers (e.g. 檔號、保存年限、函、受文者、發文字號、頁碼) or short labels.",
+      "2. Keep each continuous visual line as ONE block. Do NOT split a continuous sentence into pieces, and do NOT merge separate left/right columns into one block.",
+      "3. Do NOT transcribe ink stamps/seals (like 騎縫章) or pure graphic/border lines so diagrams and stamps remain intact.",
+      "4. For each block, return box_2d as [ymin, xmin, ymax, xmax] normalized to integers from 0 to 1000 relative to the full page image dimensions.",
+      "5. Return ONLY a valid JSON object matching this exact schema (no markdown fences, no commentary):",
+      '{"blocks":[{"text":"string","box_2d":[ymin,xmin,ymax,xmax],"bold":false,"type":"h1|h2|h3|paragraph"}]}'
+    ].join("\n");
 
     function sampleBoxColors(ctx, x0, y0, x1, y1, canvasW, canvasH) {
       const pad = 2;
@@ -2085,8 +2226,6 @@
         gs.push(data[idx + 1]);
         bs.push(data[idx + 2]);
       };
-
-      // Sample perimeter pixels to estimate true background color around text
       for (let x = 0; x < w; x += Math.max(1, Math.floor(w / 24))) {
         addPx(x, 0);
         addPx(x, h - 1);
@@ -2112,126 +2251,173 @@
       };
     }
 
-    let cachedOcrWorker = null;
-    let cachedOcrLang = null;
-
-    async function getOcrWorker(lang, onProgress) {
-      if (cachedOcrWorker && cachedOcrLang === lang) return cachedOcrWorker;
-      if (cachedOcrWorker) {
-        try { await cachedOcrWorker.terminate(); } catch (_) {}
-        cachedOcrWorker = null;
+    function extractJsonFromText(rawText) {
+      if (!rawText) throw new Error("AI 模型回傳空內容");
+      let s = rawText.trim();
+      const fence = s.match(/```(?:json)?\s*([\s\S]*?)```/i);
+      if (fence) s = fence[1].trim();
+      const firstBrace = s.indexOf("{");
+      const lastBrace = s.lastIndexOf("}");
+      if (firstBrace !== -1 && lastBrace > firstBrace) {
+        s = s.slice(firstBrace, lastBrace + 1);
       }
-      onProgress(18, "正在載入 OCR 辨識引擎與字庫（首次載入約需 5–15 秒）...");
-      const worker = await window.Tesseract.createWorker(lang, 1, {
-        logger: (m) => {
-          if (m && m.status === "recognizing text" && typeof m.progress === "number") {
-            onProgress(Math.min(88, 25 + Math.round(m.progress * 60)), "正在進行 OCR 文字辨識 (" + Math.round(m.progress * 100) + "%)...");
-          } else if (m && m.status === "loading language traineddata") {
-            onProgress(20, "正在下載 OCR 繁體中文語言包（首次載入，之後會自動快取）...");
-          }
-        }
-      });
-      try {
-        await worker.setParameters({ tessedit_pageseg_mode: "3" });
-      } catch (_) {}
-      cachedOcrWorker = worker;
-      cachedOcrLang = lang;
-      return worker;
+      return JSON.parse(s);
     }
 
-    function groupNativeRunsIntoBoxes(runs, pageWidthPt, pageHeightPt) {
-      const valid = runs.filter(r => r.text && r.text.trim().length > 0);
-      if (!valid.length) return [];
-      valid.sort((a, b) => b.y - a.y || a.x - b.x);
-      const lines = [];
-      for (const run of valid) {
-        let placed = false;
-        for (let i = lines.length - 1; i >= Math.max(0, lines.length - 6); i--) {
-          const line = lines[i];
-          const tol = Math.max(line.fontSize, run.fontSize) * 0.45;
-          if (Math.abs(line.y - run.y) <= tol) {
-            line.runs.push(run);
-            placed = true;
-            break;
-          }
+    async function callAIVisionAPI(provider, model, apiKey, base64Jpeg) {
+      if (!apiKey) throw new Error("請先輸入 " + (AI_PROVIDERS[provider]?.label || provider) + " 的 API Key。");
+      if (!model) throw new Error("請選擇或輸入有效的 AI 模型名稱。");
+
+      if (provider === "gemini") {
+        const url = "https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":generateContent?key=" + encodeURIComponent(apiKey);
+        const resp = await fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [{
+              parts: [
+                { text: AI_VISION_PROMPT },
+                { inline_data: { mime_type: "image/jpeg", data: base64Jpeg } }
+              ]
+            }],
+            generationConfig: {
+              temperature: 0.1,
+              responseMimeType: "application/json"
+            }
+          })
+        });
+        const json = await resp.json().catch(() => ({}));
+        if (!resp.ok) {
+          throw new Error("Gemini API 錯誤 (" + resp.status + ")：" + (json?.error?.message || resp.statusText));
         }
-        if (!placed) lines.push({ y: run.y, fontSize: run.fontSize, runs: [run] });
+        const text = json?.candidates?.[0]?.content?.parts?.map(p => p.text || "").join("") || "";
+        return extractJsonFromText(text);
       }
 
-      const boxes = [];
-      for (const line of lines) {
-        line.runs.sort((a, b) => a.x - b.x);
-        // Split into separate horizontal segments if gap > 2.2 * fontSize (preserves multi-column layout!)
-        const segments = [];
-        let curSeg = null;
-        for (const r of line.runs) {
-          const estW = r.width && r.width > 0 ? r.width : r.text.length * r.fontSize * 0.7;
-          if (!curSeg) {
-            curSeg = { runs: [r], x0: r.x, x1: r.x + estW, y: r.y, fontSize: r.fontSize };
-          } else {
-            const gap = r.x - curSeg.x1;
-            if (gap > Math.max(curSeg.fontSize, r.fontSize) * 2.2) {
-              segments.push(curSeg);
-              curSeg = { runs: [r], x0: r.x, x1: r.x + estW, y: r.y, fontSize: r.fontSize };
-            } else {
-              curSeg.runs.push(r);
-              curSeg.x1 = Math.max(curSeg.x1, r.x + estW);
-              curSeg.fontSize = Math.max(curSeg.fontSize, r.fontSize);
-            }
-          }
+      if (provider === "openai" || provider === "openrouter") {
+        const url = provider === "openai"
+          ? "https://api.openai.com/v1/chat/completions"
+          : "https://openrouter.ai/api/v1/chat/completions";
+        const headers = {
+          "Content-Type": "application/json",
+          "Authorization": "Bearer " + apiKey
+        };
+        if (provider === "openrouter") {
+          headers["HTTP-Referer"] = window.location.href;
+          headers["X-Title"] = "PDF to Word AI Converter";
         }
-        if (curSeg) segments.push(curSeg);
+        const body = {
+          model,
+          temperature: 0.1,
+          max_tokens: 4096,
+          messages: [{
+            role: "user",
+            content: [
+              { type: "text", text: AI_VISION_PROMPT },
+              { type: "image_url", image_url: { url: "data:image/jpeg;base64," + base64Jpeg, detail: "high" } }
+            ]
+          }]
+        };
+        if (provider === "openai") body.response_format = { type: "json_object" };
 
-        for (const seg of segments) {
-          let text = "";
-          let prevEnd = null;
-          let boldChars = 0, totalChars = 0;
-          for (const r of seg.runs) {
-            const t = r.text;
-            if (prevEnd !== null) {
-              const gap = r.x - prevEnd;
-              const lastCh = text[text.length - 1];
-              const nextCh = t[0];
-              if (gap > r.fontSize * 0.25 && lastCh !== " " && nextCh !== " " && !(isCJK(lastCh) && isCJK(nextCh))) {
-                text += " ";
-              }
-            }
-            text += t;
-            const tl = t.trim().length;
-            totalChars += tl;
-            if (r.isBold) boldChars += tl;
-            const estW = r.width && r.width > 0 ? r.width : t.length * r.fontSize * 0.7;
-            prevEnd = r.x + estW;
-          }
-          const cleaned = text.replace(/\s+/g, " ").trim();
-          if (!cleaned) continue;
-
-          // PDF y is bottom-up; convert to top-down page pt
-          const topPt = Math.max(0, pageHeightPt - seg.y - seg.fontSize * 0.95);
-          const heightPt = seg.fontSize * 1.3;
-          const widthPt = Math.max(seg.fontSize * 2, (seg.x1 - seg.x0) * 1.08);
-          boxes.push({
-            text: cleaned,
-            xPt: Math.max(0, seg.x0),
-            yPt: topPt,
-            wPt: Math.min(pageWidthPt - Math.max(0, seg.x0), widthPt),
-            hPt: heightPt,
-            fontSizePt: Math.max(7, Math.min(36, seg.fontSize)),
-            isBold: totalChars > 0 && boldChars / totalChars >= 0.65,
-            textColor: "000000",
-            source: "pdf",
-            coverBg: true
-          });
+        const resp = await fetch(url, { method: "POST", headers, body: JSON.stringify(body) });
+        const json = await resp.json().catch(() => ({}));
+        if (!resp.ok) {
+          throw new Error((provider === "openai" ? "OpenAI" : "OpenRouter") + " API 錯誤 (" + resp.status + ")：" + (json?.error?.message || resp.statusText));
         }
+        const text = json?.choices?.[0]?.message?.content || "";
+        return extractJsonFromText(text);
       }
-      return boxes;
+
+      if (provider === "anthropic") {
+        const resp = await fetch("https://api.anthropic.com/v1/messages", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-api-key": apiKey,
+            "anthropic-version": "2023-06-01",
+            "anthropic-dangerous-direct-browser-access": "true"
+          },
+          body: JSON.stringify({
+            model,
+            max_tokens: 4096,
+            temperature: 0.1,
+            messages: [{
+              role: "user",
+              content: [
+                { type: "image", source: { type: "base64", media_type: "image/jpeg", data: base64Jpeg } },
+                { type: "text", text: AI_VISION_PROMPT }
+              ]
+            }]
+          })
+        });
+        const json = await resp.json().catch(() => ({}));
+        if (!resp.ok) {
+          throw new Error("Claude API 錯誤 (" + resp.status + ")：" + (json?.error?.message || resp.statusText));
+        }
+        const text = (json?.content || []).map(c => c.text || "").join("");
+        return extractJsonFromText(text);
+      }
+
+      throw new Error("不支援的 AI 平台：" + provider);
     }
 
-    async function parsePDFWithPdfJs(arrayBuffer, options, onProgress) {
+    async function testAIConnection(provider, model, apiKey) {
+      if (!apiKey) throw new Error("請先輸入 API Key");
+      if (!model) throw new Error("請先選擇模型");
+
+      if (provider === "gemini") {
+        const url = "https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":generateContent?key=" + encodeURIComponent(apiKey);
+        const resp = await fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ contents: [{ parts: [{ text: "Reply OK" }] }] })
+        });
+        const json = await resp.json().catch(() => ({}));
+        if (!resp.ok) throw new Error(json?.error?.message || ("HTTP " + resp.status));
+        return true;
+      }
+      if (provider === "openai" || provider === "openrouter") {
+        const url = provider === "openai"
+          ? "https://api.openai.com/v1/chat/completions"
+          : "https://openrouter.ai/api/v1/chat/completions";
+        const headers = { "Content-Type": "application/json", "Authorization": "Bearer " + apiKey };
+        if (provider === "openrouter") headers["HTTP-Referer"] = window.location.href;
+        const resp = await fetch(url, {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ model, max_tokens: 8, messages: [{ role: "user", content: "Reply OK" }] })
+        });
+        const json = await resp.json().catch(() => ({}));
+        if (!resp.ok) throw new Error(json?.error?.message || ("HTTP " + resp.status));
+        return true;
+      }
+      if (provider === "anthropic") {
+        const resp = await fetch("https://api.anthropic.com/v1/messages", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-api-key": apiKey,
+            "anthropic-version": "2023-06-01",
+            "anthropic-dangerous-direct-browser-access": "true"
+          },
+          body: JSON.stringify({ model, max_tokens: 8, messages: [{ role: "user", content: "Reply OK" }] })
+        });
+        const json = await resp.json().catch(() => ({}));
+        if (!resp.ok) throw new Error(json?.error?.message || ("HTTP " + resp.status));
+        return true;
+      }
+      throw new Error("未知平台");
+    }
+
+    async function parsePDFFile(arrayBuffer, options, onProgress) {
+      if (typeof window === "undefined" || !window.pdfjsLib) {
+        throw new Error("PDF.js 尚未載入完成，請確認網路連線後重新整理頁面。");
+      }
       const pdfjsLib = window.pdfjsLib;
       pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
 
-      onProgress(8, "正在使用 PDF.js 解析文件結構...");
+      onProgress(6, "正在讀取 PDF 頁面...");
       const loadingTask = pdfjsLib.getDocument({
         data: new Uint8Array(arrayBuffer),
         cMapUrl: "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/cmaps/",
@@ -2243,429 +2429,137 @@
       const numPages = pdfDoc.numPages;
       if (!numPages) throw new Error("找不到任何 PDF 頁面");
 
-      const rawPages = [];
-      const pageMeta = [];
-      const wantLayout = options.mode === "layout";
-      const ocrLang = options.ocrLang || "chi_tra+eng";
+      const structuredPages = [];
 
       for (let pageNum = 1; pageNum <= numPages; pageNum++) {
-        const pctBase = 12 + Math.round(((pageNum - 1) / numPages) * 76);
-        onProgress(pctBase, "正在解析第 " + pageNum + " / " + numPages + " 頁...");
+        const pctBase = 10 + Math.round(((pageNum - 1) / numPages) * 82);
+        onProgress(pctBase, "正在渲染第 " + pageNum + " / " + numPages + " 頁並傳送至 " + options.aiModel + " 進行 AI 辨識...");
 
         const page = await pdfDoc.getPage(pageNum);
         const vp1 = page.getViewport({ scale: 1.0 });
         const pageWidthPt = vp1.width;
         const pageHeightPt = vp1.height;
 
-        const textContent = await page.getTextContent({ includeMarkedContent: false });
-        const styles = textContent.styles || {};
-        const runs = [];
+        const maxDim = Math.max(pageWidthPt, pageHeightPt);
+        const scale = Math.min(2.4, Math.max(1.6, 2000 / maxDim));
+        const viewport = page.getViewport({ scale });
 
-        if (!options.forceOcr) {
-          for (const item of textContent.items) {
-            if (!item || typeof item.str !== "string" || item.str.length === 0) continue;
-            const tr = item.transform || [12, 0, 0, 12, 0, 0];
-            const fontSize = Math.max(4, Math.hypot(tr[0], tr[1]) || item.height || 12);
-            const styleInfo = styles[item.fontName] || {};
-            const fontFamily = String(styleInfo.fontFamily || item.fontName || "");
-            const isBold = /bold|black|heavy|demi|semibold|medium/i.test(fontFamily);
-            const isItalic = /italic|oblique/i.test(fontFamily);
-            runs.push({
-              text: item.str,
-              x: tr[4],
-              y: tr[5],
-              width: item.width || 0,
-              fontSize,
-              isBold,
-              isItalic
-            });
-          }
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.round(viewport.width);
+        canvas.height = Math.round(viewport.height);
+        const ctx = canvas.getContext("2d", { willReadFrequently: true });
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        await page.render({ canvasContext: ctx, viewport }).promise;
+
+        // Save untouched original snapshot for left-hand comparison & clean re-erasing
+        const origCanvas = document.createElement("canvas");
+        origCanvas.width = canvas.width;
+        origCanvas.height = canvas.height;
+        origCanvas.getContext("2d").drawImage(canvas, 0, 0);
+        const origDataUrl = origCanvas.toDataURL("image/jpeg", 0.85);
+        const base64Jpeg = origDataUrl.split(",")[1];
+
+        const aiResult = await callAIVisionAPI(options.aiProvider, options.aiModel, options.aiApiKey, base64Jpeg);
+        const rawBlocks = Array.isArray(aiResult?.blocks) ? aiResult.blocks : [];
+
+        // Convert AI [ymin, xmin, ymax, xmax] (0..1000) into exact PDF coordinates & normalize body font size
+        const parsedBoxes = [];
+        const bodyHeights = [];
+
+        for (const item of rawBlocks) {
+          const text = String(item?.text || "").trim();
+          if (!text || !Array.isArray(item?.box_2d) || item.box_2d.length < 4) continue;
+          const [ymin, xmin, ymax, xmax] = item.box_2d.map(Number);
+          if ([ymin, xmin, ymax, xmax].some(Number.isNaN)) continue;
+          const x0 = Math.max(0, Math.min(1000, xmin)) / 1000 * canvas.width;
+          const y0 = Math.max(0, Math.min(1000, ymin)) / 1000 * canvas.height;
+          const x1 = Math.max(x0 + 4, Math.min(1000, xmax) / 1000 * canvas.width);
+          const y1 = Math.max(y0 + 4, Math.min(1000, ymax) / 1000 * canvas.height);
+          const hPt = (y1 - y0) / scale;
+          if (hPt >= 6 && hPt <= 26) bodyHeights.push(hPt);
+          parsedBoxes.push({ text, x0, y0, x1, y1, hPt, bold: Boolean(item.bold), type: item.type || "paragraph" });
         }
 
-        const hasNativeText = runs.some(r => r.text.trim().length > 0);
-        const needCanvas = wantLayout || !hasNativeText;
-        let bgImage = null;
-        let origCanvasRef = null;
-        let origDataUrlRef = null;
-        let renderScaleRef = 1;
-        let textBoxes = [];
-        let usedOcr = false;
+        bodyHeights.sort((a, b) => a - b);
+        const pageBodyHPt = bodyHeights.length ? bodyHeights[Math.floor(bodyHeights.length * 0.5)] : 13;
 
-        if (needCanvas && typeof document !== "undefined") {
-          // Render at crisp resolution (2.2x, capped at 2400px max dimension for speed & OCR accuracy)
-          const maxDim = Math.max(pageWidthPt, pageHeightPt);
-          const scale = Math.min(3.0, Math.max(1.8, 2600 / maxDim));
-          const viewport = page.getViewport({ scale });
-          const canvas = document.createElement("canvas");
-          canvas.width = Math.round(viewport.width);
-          canvas.height = Math.round(viewport.height);
-          const ctx = canvas.getContext("2d", { willReadFrequently: true });
-          ctx.fillStyle = "#ffffff";
-          ctx.fillRect(0, 0, canvas.width, canvas.height);
-          await page.render({ canvasContext: ctx, viewport }).promise;
-          // Save untouched original page snapshot for side-by-side comparison & clean re-erasing on export
-          const origCanvas = document.createElement("canvas");
-          origCanvas.width = canvas.width;
-          origCanvas.height = canvas.height;
-          origCanvas.getContext("2d").drawImage(canvas, 0, 0);
-          const origDataUrl = origCanvas.toDataURL("image/jpeg", 0.82);
-          origCanvasRef = origCanvas;
-          origDataUrlRef = origDataUrl;
-          renderScaleRef = scale;
+        const textBoxes = [];
+        const flowBlocks = [];
 
-          if (hasNativeText) {
-            textBoxes = groupNativeRunsIntoBoxes(runs, pageWidthPt, pageHeightPt);
-            // Sample colors & erase original text pixels from background canvas
-            for (const box of textBoxes) {
-              const x0 = box.xPt * scale;
-              const y0 = box.yPt * scale;
-              const x1 = (box.xPt + box.wPt) * scale;
-              const y1 = (box.yPt + box.hPt) * scale;
-              const col = sampleBoxColors(ctx, x0, y0, x1, y1, canvas.width, canvas.height);
-              box.textColor = col.textHex;
-              ctx.fillStyle = col.bgCss;
-              ctx.fillRect(Math.max(0, x0 - 1), Math.max(0, y0), (x1 - x0) + 2, Math.max(1, y1 - y0));
-            }
-          } else if (typeof window !== "undefined" && window.Tesseract) {
-            usedOcr = true;
-            const worker = await getOcrWorker(ocrLang, onProgress);
-            onProgress(pctBase + 5, "第 " + pageNum + " / " + numPages + " 頁無內嵌文字層，正在執行 OCR 文字辨識...");
-            // Create high-contrast grayscale copy for sharper Chinese OCR
-            const ocrCanvas = document.createElement("canvas");
-            ocrCanvas.width = canvas.width;
-            ocrCanvas.height = canvas.height;
-            const octx = ocrCanvas.getContext("2d", { willReadFrequently: true });
-            octx.drawImage(canvas, 0, 0);
-            const imgData = octx.getImageData(0, 0, ocrCanvas.width, ocrCanvas.height);
-            const d = imgData.data;
-            for (let p = 0; p < d.length; p += 4) {
-              const g = 0.299 * d[p] + 0.587 * d[p + 1] + 0.114 * d[p + 2];
-              // Gently darken thin anti-aliased strokes (like DFKai-SB / scanned text) without washing them out
-              const v = g < 215 ? Math.max(0, Math.round(g * 0.86)) : 255;
-              d[p] = d[p + 1] = d[p + 2] = v;
-            }
-            octx.putImageData(imgData, 0, 0);
-            const { data } = await worker.recognize(ocrCanvas);
+        for (const b of parsedBoxes) {
+          const col = sampleBoxColors(ctx, b.x0, b.y0, b.x1, b.y1, canvas.width, canvas.height);
+          let effHPt = b.hPt;
+          if (Math.abs(effHPt - pageBodyHPt) / pageBodyHPt <= 0.28) effHPt = pageBodyHPt;
 
-            // Use word-level bounding boxes so multi-column layouts NEVER merge across columns!
-            const rawWords = (data && Array.isArray(data.words)) ? data.words : [];
-            const validWords = [];
+          const boxWPt = (b.x1 - b.x0) / scale;
+          const boxHPt = (b.y1 - b.y0) / scale;
+          let fontSizePt = Math.max(8, Math.min(28, effHPt * 0.88));
 
-            for (const w of rawWords) {
-              if (!w || !w.bbox) continue;
-              const conf = typeof w.confidence === "number" ? w.confidence : 0;
-              const txt = cleanOcrText(w.text || "");
-              if (!txt) continue;
-              const { x0, y0, x1, y1 } = w.bbox;
-              const bw = x1 - x0;
-              const bh = y1 - y0;
-              const hPt = bh / scale;
-              const wPt = bw / scale;
-              // Reject diagram noise, huge diagram boxes, and low-confidence artifacts
-              const isValidChar = /[0-9A-Za-z\u3000-\u303F\u4E00-\u9FFF\uFF00-\uFFEF(),.:;!?@%\-\/]/.test(txt);
-              if (hPt < 3.5 || hPt > 34 || wPt < 1.5) continue;
-              if (!isValidChar) continue;
-              const isPunctOnly = /^[\u3000-\u303F\uFF00-\uFFEF(),.:;!?\-\/]+$/.test(txt);
-              if (!isPunctOnly && conf < 22) continue;
-              if (isPunctOnly && conf < 15) continue;
-
-              const col = sampleBoxColors(ctx, x0, y0, x1, y1, canvas.width, canvas.height);
-              validWords.push({
-                text: txt,
-                x0, y0, x1, y1,
-                bw, bh,
-                cy: (y0 + y1) / 2,
-                hPt,
-                conf,
-                col
-              });
-            }
-
-            // Compute page-level median body character height (from CJK/alnum words) for uniform font sizing
-            const bodyHeights = validWords
-              .filter(w => /[0-9A-Za-z\u4E00-\u9FFF]/.test(w.text) && w.hPt >= 6 && w.hPt <= 24)
-              .map(w => w.hPt)
-              .sort((a, b) => a - b);
-            const pageBodyHPt = bodyHeights.length ? bodyHeights[Math.floor(bodyHeights.length * 0.5)] : 12;
-
-            // Cluster words into visual rows using vertical overlap (prevents splitting one line into overlapping boxes!)
-            validWords.sort((a, b) => a.cy - b.cy || a.x0 - b.x0);
-            const rows = [];
-            for (const w of validWords) {
-              let bestRow = null;
-              let bestScore = -1;
-              for (let i = rows.length - 1; i >= Math.max(0, rows.length - 10); i--) {
-                const row = rows[i];
-                const overlapY = Math.min(row.y1, w.y1) - Math.max(row.y0, w.y0);
-                const minH = Math.max(1, Math.min(row.y1 - row.y0, w.bh));
-                const overlapRatio = overlapY / minH;
-                const cyDist = Math.abs(row.avgCy - w.cy);
-                const isPunct = /^[\u3000-\u303F\uFF00-\uFFEF(),.:;!?\-\/]+$/.test(w.text);
-                const fits = overlapRatio >= 0.35 || (isPunct && cyDist <= Math.max(row.avgH, w.bh) * 0.78);
-                if (fits && overlapRatio > bestScore) {
-                  bestScore = overlapRatio;
-                  bestRow = row;
-                }
-              }
-              if (bestRow) {
-                bestRow.words.push(w);
-                const n = bestRow.words.length;
-                bestRow.avgCy = (bestRow.avgCy * (n - 1) + w.cy) / n;
-                bestRow.avgH = (bestRow.avgH * (n - 1) + w.bh) / n;
-                bestRow.y0 = Math.min(bestRow.y0, w.y0);
-                bestRow.y1 = Math.max(bestRow.y1, w.y1);
-              } else {
-                rows.push({ avgCy: w.cy, avgH: w.bh, y0: w.y0, y1: w.y1, words: [w] });
-              }
-            }
-
-            const ocrRunsForFlow = [];
-            const wordsToErase = [];
-
-            for (const row of rows) {
-              row.words.sort((a, b) => a.x0 - b.x0);
-
-              // Deduplicate overlapping OCR word bboxes on the same row (keeps higher-confidence word)
-              const dedupWords = [];
-              for (const w of row.words) {
-                const prev = dedupWords[dedupWords.length - 1];
-                if (prev) {
-                  const overlapX = Math.min(prev.x1, w.x1) - Math.max(prev.x0, w.x0);
-                  const minW = Math.max(1, Math.min(prev.bw, w.bw));
-                  if (overlapX > minW * 0.5) {
-                    if (w.conf > prev.conf) dedupWords[dedupWords.length - 1] = w;
-                    continue;
-                  }
-                }
-                dedupWords.push(w);
-              }
-
-              const clusters = [];
-              let cur = null;
-
-              for (const w of dedupWords) {
-                if (!cur) {
-                  cur = { words: [w], x0: w.x0, y0: w.y0, x1: w.x1, y1: w.y1, isDarkBg: w.col.isDarkBg };
-                } else {
-                  const prevW = cur.words[cur.words.length - 1];
-                  const gap = w.x0 - prevW.x1;
-                  const refH = Math.max(pageBodyHPt * scale, Math.min(prevW.bh, w.bh));
-                  const bgChanged = w.col.isDarkBg !== cur.isDarkBg;
-                  if (gap > refH * 1.9 || bgChanged) {
-                    clusters.push(cur);
-                    cur = { words: [w], x0: w.x0, y0: w.y0, x1: w.x1, y1: w.y1, isDarkBg: w.col.isDarkBg };
-                  } else {
-                    cur.words.push(w);
-                    cur.x0 = Math.min(cur.x0, w.x0);
-                    cur.y0 = Math.min(cur.y0, w.y0);
-                    cur.x1 = Math.max(cur.x1, w.x1);
-                    cur.y1 = Math.max(cur.y1, w.y1);
-                  }
-                }
-              }
-              if (cur) clusters.push(cur);
-
-              const rowBoxes = [];
-              for (const cl of clusters) {
-                let text = "";
-                for (let k = 0; k < cl.words.length; k++) {
-                  const wt = cl.words[k].text;
-                  if (k > 0) {
-                    const prev = text[text.length - 1];
-                    const next = wt[0];
-                    if (!(isCJK(prev) || isCJK(next))) text += " ";
-                  }
-                  text += wt;
-                }
-                const cleaned = cleanOcrText(text);
-                if (!cleaned) continue;
-
-                // Uniform font sizing: snap near-body lines to pageBodyHPt and cap noisy OCR height spikes
-                const nonPunctH = cl.words
-                  .filter(w => /[0-9A-Za-z\u4E00-\u9FFF]/.test(w.text))
-                  .map(w => w.hPt)
-                  .sort((a, b) => a - b);
-                const rawHeights = nonPunctH.length ? nonPunctH : cl.words.map(w => w.hPt).sort((a, b) => a - b);
-                let medianHPt = rawHeights[Math.floor(rawHeights.length / 2)] || pageBodyHPt;
-                const yPtRaw = cl.y0 / scale;
-                const isTopHeaderArea = yPtRaw < pageHeightPt * 0.22;
-
-                if (Math.abs(medianHPt - pageBodyHPt) / pageBodyHPt <= 0.35) {
-                  medianHPt = pageBodyHPt;
-                } else if (!isTopHeaderArea && !cl.isDarkBg) {
-                  // Prevent random mid-page OCR bbox spikes from blowing up font size
-                  medianHPt = Math.min(medianHPt, pageBodyHPt * 1.18);
-                } else {
-                  medianHPt = Math.min(medianHPt, pageBodyHPt * 1.6);
-                }
-
-                const boxWPt = (cl.x1 - cl.x0) / scale;
-                const boxHPt = (cl.y1 - cl.y0) / scale;
-                let fontSizePt = Math.max(8, Math.min(26, medianHPt * 1.05));
-
-                let charUnits = 0;
-                for (let ci = 0; ci < cleaned.length; ci++) {
-                  charUnits += isCJK(cleaned[ci]) ? 1.02 : 0.54;
-                }
-                let estW = charUnits * fontSizePt;
-                if (estW > boxWPt * 1.08 && boxWPt > 16 && charUnits > 0) {
-                  fontSizePt = Math.max(7.5, Math.min(fontSizePt, (boxWPt * 1.04) / charUnits));
-                  estW = charUnits * fontSizePt;
-                }
-
-                const clCol = sampleBoxColors(ctx, cl.x0, cl.y0, cl.x1, cl.y1, canvas.width, canvas.height);
-                const xPt = cl.x0 / scale;
-                const yPt = Math.max(0, yPtRaw - fontSizePt * 0.08);
-                const finalWPt = Math.min(pageWidthPt - xPt, Math.max(boxWPt * 1.03, estW * 1.04, fontSizePt * 1.5));
-                const finalHPt = Math.max(fontSizePt * 1.25, Math.min(boxHPt * 1.1, fontSizePt * 1.45));
-                const isBold = clCol.isDarkBg || (isTopHeaderArea && medianHPt >= pageBodyHPt * 1.32);
-
-                rowBoxes.push({
-                  text: cleaned,
-                  xPt,
-                  yPt,
-                  wPt: finalWPt,
-                  hPt: finalHPt,
-                  fontSizePt,
-                  isBold,
-                  textColor: clCol.textHex,
-                  source: "ocr",
-                  coverBg: true
-                });
-
-                ocrRunsForFlow.push({
-                  text: cleaned,
-                  x: xPt,
-                  y: pageHeightPt - yPt - fontSizePt,
-                  width: finalWPt,
-                  fontSize: fontSizePt,
-                  isBold,
-                  isItalic: false
-                });
-
-                wordsToErase.push({
-                  x0: cl.x0,
-                  y0: cl.y0,
-                  x1: cl.x1,
-                  y1: cl.y1,
-                  bgCss: clCol.bgCss
-                });
-              }
-
-              // Prevent adjacent boxes on the same row from overlapping horizontally
-              for (let bi = 0; bi < rowBoxes.length; bi++) {
-                if (bi + 1 < rowBoxes.length) {
-                  const maxAllowedW = rowBoxes[bi + 1].xPt - rowBoxes[bi].xPt - 2;
-                  if (maxAllowedW > 12 && rowBoxes[bi].wPt > maxAllowedW) {
-                    rowBoxes[bi].wPt = maxAllowedW;
-                  }
-                }
-                textBoxes.push(rowBoxes[bi]);
-              }
-            }
-
-            // Erase each contiguous text cluster cleanly (with 2px margin) so zero ghost text residue remains!
-            for (const r of wordsToErase) {
-              ctx.fillStyle = r.bgCss;
-              ctx.fillRect(
-                Math.max(0, r.x0 - 2),
-                Math.max(0, r.y0 - 1.5),
-                (r.x1 - r.x0) + 4,
-                Math.max(1, (r.y1 - r.y0) + 3)
-              );
-            }
-
-            for (const r of ocrRunsForFlow) runs.push(r);
+          let charUnits = 0;
+          for (let ci = 0; ci < b.text.length; ci++) {
+            charUnits += isCJK(b.text[ci]) ? 1.02 : 0.54;
+          }
+          let estW = charUnits * fontSizePt;
+          if (estW > boxWPt * 1.1 && boxWPt > 16 && charUnits > 0) {
+            fontSizePt = Math.max(7.5, Math.min(fontSizePt, (boxWPt * 1.05) / charUnits));
+            estW = charUnits * fontSizePt;
           }
 
-          const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/jpeg", 0.88));
-          if (blob) {
-            const imgBytes = new Uint8Array(await blob.arrayBuffer());
-            bgImage = {
-              bytes: imgBytes,
-              widthPx: canvas.width,
-              heightPx: canvas.height,
-              dataUrl: canvas.toDataURL("image/jpeg", 0.65)
-            };
-          }
+          const xPt = b.x0 / scale;
+          const yPt = Math.max(0, b.y0 / scale);
+          const finalWPt = Math.min(pageWidthPt - xPt, Math.max(boxWPt * 1.04, estW * 1.05, fontSizePt * 1.5));
+          const finalHPt = Math.max(fontSizePt * 1.25, Math.min(boxHPt * 1.15, fontSizePt * 1.5));
+          const isBold = b.bold || col.isDarkBg || b.type === "h1" || b.type === "h2";
+
+          textBoxes.push({
+            text: b.text,
+            xPt,
+            yPt,
+            wPt: finalWPt,
+            hPt: finalHPt,
+            fontSizePt,
+            isBold,
+            textColor: col.textHex,
+            source: "ai",
+            coverBg: true
+          });
+
+          flowBlocks.push({
+            type: ["h1", "h2", "h3"].includes(b.type) ? b.type : "paragraph",
+            text: b.text,
+            isBold
+          });
+
+          // Erase original text region on background canvas cleanly
+          ctx.fillStyle = col.bgCss;
+          ctx.fillRect(Math.max(0, b.x0 - 2), Math.max(0, b.y0 - 1.5), (b.x1 - b.x0) + 4, Math.max(1, (b.y1 - b.y0) + 3));
         }
 
-        rawPages.push(runs);
-        pageMeta.push({ pageWidthPt, pageHeightPt, bgImage, textBoxes, usedOcr, origCanvas: origCanvasRef, origDataUrl: origDataUrlRef, renderScale: renderScaleRef });
+        const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/jpeg", 0.88));
+        const bgImage = blob ? {
+          bytes: new Uint8Array(await blob.arrayBuffer()),
+          widthPx: canvas.width,
+          heightPx: canvas.height,
+          dataUrl: canvas.toDataURL("image/jpeg", 0.75)
+        } : null;
+
+        structuredPages.push({
+          pageNumber: pageNum,
+          widthPt: pageWidthPt,
+          heightPt: pageHeightPt,
+          blocks: flowBlocks,
+          textBoxes,
+          image: bgImage,
+          origCanvas,
+          origDataUrl,
+          renderScale: scale,
+          usedAi: true
+        });
       }
 
-      onProgress(94, "正在重組版面與文字結構...");
-      const structured = buildStructuredDocument(rawPages, options);
-      for (let i = 0; i < structured.length; i++) {
-        structured[i].widthPt = pageMeta[i].pageWidthPt;
-        structured[i].heightPt = pageMeta[i].pageHeightPt;
-        structured[i].image = pageMeta[i].bgImage;
-        structured[i].textBoxes = pageMeta[i].textBoxes;
-        structured[i].usedOcr = pageMeta[i].usedOcr;
-        structured[i].origCanvas = pageMeta[i].origCanvas;
-        structured[i].origDataUrl = pageMeta[i].origDataUrl;
-        structured[i].renderScale = pageMeta[i].renderScale;
-      }
-      onProgress(100, "解析完成");
-      return structured;
-    }
-
-    async function parsePDFFile(arrayBuffer, options, onProgress) {
-      if (typeof window !== "undefined" && window.pdfjsLib) {
-        try {
-          return await parsePDFWithPdfJs(arrayBuffer, options, onProgress);
-        } catch (err) {
-          if (err && err.name === "PasswordException") {
-            throw new Error("此 PDF 受開啟密碼保護，請先解除密碼後再上傳。");
-          }
-          console.warn("PDF.js failed, falling back to built-in parser:", err);
-        }
-      }
-
-      const bytes = new Uint8Array(arrayBuffer);
-      onProgress(10, "正在解析 PDF 檔案結構...");
-      const pdf = new PDFDocument(bytes);
-      await pdf.init();
-
-      const pages = await pdf.getPages();
-      if (pages.length === 0) throw new Error("找不到任何 PDF 頁面");
-
-      const rawPages = [];
-      for (let i = 0; i < pages.length; i++) {
-        const pct = 15 + Math.round(((i + 1) / pages.length) * 70);
-        onProgress(pct, "正在擷取第 " + (i + 1) + " / " + pages.length + " 頁文字...");
-
-        const { pageDict, resources } = pages[i];
-        const contentsVal = await pdf.resolve(pageDict.Contents);
-        const contentStreams = Array.isArray(contentsVal) ? contentsVal : (contentsVal ? [contentsVal] : []);
-
-        const chunks = [];
-        let totalLen = 0;
-        for (const cRef of contentStreams) {
-          const st = await pdf.resolve(cRef);
-          if (st && st.__pdfStream) {
-            const dec = await pdf.decodeStream(st);
-            chunks.push(dec);
-            totalLen += dec.length + 1;
-          }
-        }
-        const merged = new Uint8Array(totalLen);
-        let off = 0;
-        for (const c of chunks) {
-          merged.set(c, off);
-          off += c.length;
-          merged[off++] = 0x0A;
-        }
-
-        const runs = await extractRunsFromStream(pdf, merged, resources);
-        rawPages.push(runs);
-        if (i % 4 === 3) await new Promise(r => setTimeout(r, 0));
-      }
-
-      onProgress(92, "正在重組段落與標題格式...");
-      const structured = buildStructuredDocument(rawPages, options);
-      onProgress(100, "解析完成");
-      return structured;
+      onProgress(100, "AI 辨識與版面重組完成");
+      return structuredPages;
     }
 
     // =========================================================================
@@ -3044,8 +2938,84 @@
     const optPageBreaks = document.getElementById("opt-page-breaks");
     const optFont = document.getElementById("opt-font");
     const optMode = document.getElementById("opt-mode");
-    const optOcrLang = document.getElementById("opt-ocr-lang");
-    const optForceOcr = document.getElementById("opt-force-ocr");
+    const aiProviderEl = document.getElementById("ai-provider");
+    const aiModelEl = document.getElementById("ai-model");
+    const aiCustomModelWrap = document.getElementById("ai-custom-model-wrap");
+    const aiCustomModelEl = document.getElementById("ai-custom-model");
+    const aiApiKeyEl = document.getElementById("ai-apikey");
+    const aiHintText = document.getElementById("ai-hint-text");
+    const btnToggleKey = document.getElementById("btn-toggle-key");
+    const btnClearKey = document.getElementById("btn-clear-key");
+    const btnTestAi = document.getElementById("btn-test-ai");
+
+    function getSelectedModelId() {
+      return aiModelEl.value === "__custom__" ? aiCustomModelEl.value.trim() : aiModelEl.value;
+    }
+
+    function populateModelsForProvider(provider) {
+      const cfg = AI_PROVIDERS[provider] || AI_PROVIDERS.gemini;
+      aiModelEl.innerHTML = "";
+      for (const m of cfg.models) {
+        const opt = document.createElement("option");
+        opt.value = m.id;
+        opt.textContent = m.name;
+        aiModelEl.appendChild(opt);
+      }
+      aiHintText.textContent = cfg.hint;
+      try {
+        const savedKey = localStorage.getItem("pdf2word_apikey_" + provider) || "";
+        aiApiKeyEl.value = savedKey;
+        const savedModel = localStorage.getItem("pdf2word_model_" + provider);
+        if (savedModel && cfg.models.some(m => m.id === savedModel)) {
+          aiModelEl.value = savedModel;
+        }
+      } catch (_) {}
+      aiCustomModelWrap.classList.toggle("hidden", aiModelEl.value !== "__custom__");
+    }
+
+    aiProviderEl.addEventListener("change", () => {
+      try { localStorage.setItem("pdf2word_provider", aiProviderEl.value); } catch (_) {}
+      populateModelsForProvider(aiProviderEl.value);
+    });
+    aiModelEl.addEventListener("change", () => {
+      aiCustomModelWrap.classList.toggle("hidden", aiModelEl.value !== "__custom__");
+      try { localStorage.setItem("pdf2word_model_" + aiProviderEl.value, aiModelEl.value); } catch (_) {}
+    });
+    aiApiKeyEl.addEventListener("input", () => {
+      try { localStorage.setItem("pdf2word_apikey_" + aiProviderEl.value, aiApiKeyEl.value.trim()); } catch (_) {}
+    });
+    btnToggleKey.addEventListener("click", () => {
+      const isPwd = aiApiKeyEl.type === "password";
+      aiApiKeyEl.type = isPwd ? "text" : "password";
+      btnToggleKey.textContent = isPwd ? "隱藏" : "顯示";
+    });
+    btnClearKey.addEventListener("click", () => {
+      aiApiKeyEl.value = "";
+      try { localStorage.removeItem("pdf2word_apikey_" + aiProviderEl.value); } catch (_) {}
+      statusText.textContent = "已清除此平台的本機 API Key";
+    });
+    btnTestAi.addEventListener("click", async () => {
+      hideAlert();
+      const origTxt = btnTestAi.textContent;
+      btnTestAi.disabled = true;
+      btnTestAi.textContent = "測試中...";
+      try {
+        await testAIConnection(aiProviderEl.value, getSelectedModelId(), aiApiKeyEl.value.trim());
+        showAlert("success", "連線成功！" + (AI_PROVIDERS[aiProviderEl.value]?.label || aiProviderEl.value) + " (" + getSelectedModelId() + ") 已就緒，可以開始轉換 PDF。");
+      } catch (err) {
+        showAlert("error", "連線失敗：" + (err && err.message ? err.message : "請確認 API Key 與模型名稱是否正確"));
+      } finally {
+        btnTestAi.disabled = false;
+        btnTestAi.textContent = origTxt;
+      }
+    });
+
+    // Restore saved provider & model on page load
+    try {
+      const savedProv = localStorage.getItem("pdf2word_provider");
+      if (savedProv && AI_PROVIDERS[savedProv]) aiProviderEl.value = savedProv;
+    } catch (_) {}
+    populateModelsForProvider(aiProviderEl.value);
 
     const isInIframe = (() => {
       try { return window.self !== window.top; } catch (_) { return true; }
@@ -3389,8 +3359,9 @@
           buffer,
           {
             mode: optMode.value,
-            ocrLang: optOcrLang.value,
-            forceOcr: optForceOcr.checked,
+            aiProvider: aiProviderEl.value,
+            aiModel: getSelectedModelId(),
+            aiApiKey: aiApiKeyEl.value.trim(),
             mergeLines: optMergeLines.checked,
             detectHeadings: optDetectHeadings.checked
           },
@@ -3417,10 +3388,8 @@
           showAlert("warning", "已讀取此 PDF，但未偵測到文字內容。此檔案可能為掃描圖片型 PDF（無內嵌文字層），需先進行 OCR 辨識才能轉出可編輯文字。");
           statusText.textContent = "完成（未偵測到文字層）";
         } else {
-          const ocrCount = pages.filter(p => p.usedOcr).length;
-          const ocrNote = ocrCount > 0 ? "（其中 " + ocrCount + " 頁已自動完成 OCR 文字辨識）" : "";
           const modeNote = optMode.value === "layout" ? "已保留原圖表排版並轉為可編輯文字方塊。" : "";
-          showAlert("success", "轉換成功！" + ocrNote + "共擷取 " + pages.length + " 頁、" + totalChars.toLocaleString() + " 個字元。" + modeNote + "您可以在下方微調文字後下載 Word (.docx) 檔案。");
+          showAlert("success", "AI 轉換成功（" + getSelectedModelId() + "）！共辨識 " + pages.length + " 頁、" + totalChars.toLocaleString() + " 個字元。" + modeNote + "請於下方左右並排比對校對後點擊下載 Word (.docx)。");
           statusText.textContent = "轉換完成，可立即下載";
         }
         fileMetaEl.textContent = formatBytes(selectedFile.size) + "・共 " + pages.length + " 頁";
