@@ -433,6 +433,7 @@
     .spin { animation: spin 1s linear infinite; }
   </style>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
 </head>
 <body>
   <main class="container">
@@ -476,17 +477,21 @@
       </div>
 
       <div class="options-grid">
-        <label class="opt-check">
-          <input id="opt-merge-lines" type="checkbox" checked />
-          <span>智慧合併同一段落換行</span>
+        <label class="opt-select-wrap" style="grid-column: 1 / -1;">
+          <span style="flex-shrink:0; font-weight:600; color:var(--text);">轉換模式：</span>
+          <select id="opt-mode" class="opt-select">
+            <option value="layout" selected>保留原排版與圖片＋可編輯文字方塊（推薦・適用說明書／雙欄／掃描檔）</option>
+            <option value="flow">純文字流式排版（標準段落與標題・適合純文章／報告）</option>
+          </select>
         </label>
-        <label class="opt-check">
-          <input id="opt-detect-headings" type="checkbox" checked />
-          <span>自動偵測標題層級 (H1–H3)</span>
-        </label>
-        <label class="opt-check">
-          <input id="opt-page-breaks" type="checkbox" checked />
-          <span>保留原文件分頁符號</span>
+        <label class="opt-select-wrap">
+          <span style="flex-shrink:0;">OCR 辨識語言：</span>
+          <select id="opt-ocr-lang" class="opt-select">
+            <option value="chi_tra+eng" selected>繁體中文 + 英文</option>
+            <option value="chi_sim+eng">簡體中文 + 英文</option>
+            <option value="eng">純英文</option>
+            <option value="jpn+eng">日文 + 英文</option>
+          </select>
         </label>
         <label class="opt-select-wrap">
           <span style="flex-shrink:0;">Word 字體：</span>
@@ -498,6 +503,22 @@
             <option value="Calibri">Calibri</option>
             <option value="Times New Roman">Times New Roman</option>
           </select>
+        </label>
+        <label class="opt-check">
+          <input id="opt-merge-lines" type="checkbox" checked />
+          <span>智慧合併同一段落換行（流式模式）</span>
+        </label>
+        <label class="opt-check">
+          <input id="opt-detect-headings" type="checkbox" checked />
+          <span>自動偵測標題層級 H1–H3（流式模式）</span>
+        </label>
+        <label class="opt-check">
+          <input id="opt-page-breaks" type="checkbox" checked />
+          <span>保留原文件分頁符號</span>
+        </label>
+        <label class="opt-check">
+          <input id="opt-force-ocr" type="checkbox" />
+          <span>強制啟用 OCR（文字亂碼或轉外框時勾選）</span>
         </label>
       </div>
 
@@ -1823,11 +1844,179 @@
       return structuredPages;
     }
 
+    function cleanOcrText(str) {
+      if (!str) return "";
+      let s = str.replace(/\s+/g, " ").trim();
+      // Remove spurious spaces between CJK characters introduced by Tesseract
+      const cjk = "[\\u3000-\\u9FFF\\uF900-\\uFAFF\\uFF00-\\uFFEF]";
+      const re = new RegExp("(" + cjk + ")\\s+(?=" + cjk + ")", "g");
+      s = s.replace(re, "$1");
+      // Remove spaces before CJK punctuation
+      s = s.replace(/\s+([，。、；：！？）》」』】])/g, "$1");
+      s = s.replace(/([（《「『【])\s+/g, "$1");
+      return s;
+    }
+
+    function sampleBoxColors(ctx, x0, y0, x1, y1, canvasW, canvasH) {
+      const pad = 2;
+      const rx0 = Math.max(0, Math.floor(x0) - pad);
+      const ry0 = Math.max(0, Math.floor(y0) - pad);
+      const rx1 = Math.min(canvasW - 1, Math.ceil(x1) + pad);
+      const ry1 = Math.min(canvasH - 1, Math.ceil(y1) + pad);
+      const w = Math.max(1, rx1 - rx0 + 1);
+      const h = Math.max(1, ry1 - ry0 + 1);
+      const data = ctx.getImageData(rx0, ry0, w, h).data;
+
+      const rs = [], gs = [], bs = [];
+      const addPx = (px, py) => {
+        const idx = (py * w + px) * 4;
+        rs.push(data[idx]);
+        gs.push(data[idx + 1]);
+        bs.push(data[idx + 2]);
+      };
+
+      // Sample perimeter pixels to estimate true background color around text
+      for (let x = 0; x < w; x += Math.max(1, Math.floor(w / 24))) {
+        addPx(x, 0);
+        addPx(x, h - 1);
+      }
+      for (let y = 0; y < h; y += Math.max(1, Math.floor(h / 12))) {
+        addPx(0, y);
+        addPx(w - 1, y);
+      }
+      rs.sort((a, b) => a - b);
+      gs.sort((a, b) => a - b);
+      bs.sort((a, b) => a - b);
+      const mid = Math.floor(rs.length / 2);
+      const bgR = rs[mid] ?? 255;
+      const bgG = gs[mid] ?? 255;
+      const bgB = bs[mid] ?? 255;
+      const lum = 0.299 * bgR + 0.587 * bgG + 0.114 * bgB;
+      const isDarkBg = lum < 128;
+
+      return {
+        bgCss: "rgb(" + bgR + "," + bgG + "," + bgB + ")",
+        textHex: isDarkBg ? "FFFFFF" : "000000",
+        isDarkBg
+      };
+    }
+
+    let cachedOcrWorker = null;
+    let cachedOcrLang = null;
+
+    async function getOcrWorker(lang, onProgress) {
+      if (cachedOcrWorker && cachedOcrLang === lang) return cachedOcrWorker;
+      if (cachedOcrWorker) {
+        try { await cachedOcrWorker.terminate(); } catch (_) {}
+        cachedOcrWorker = null;
+      }
+      onProgress(18, "正在載入 OCR 辨識引擎與字庫（首次載入約需 5–15 秒）...");
+      const worker = await window.Tesseract.createWorker(lang, 1, {
+        logger: (m) => {
+          if (m && m.status === "recognizing text" && typeof m.progress === "number") {
+            onProgress(Math.min(88, 25 + Math.round(m.progress * 60)), "正在進行 OCR 文字辨識 (" + Math.round(m.progress * 100) + "%)...");
+          } else if (m && m.status === "loading language traineddata") {
+            onProgress(20, "正在下載 OCR 繁體中文語言包（首次載入，之後會自動快取）...");
+          }
+        }
+      });
+      cachedOcrWorker = worker;
+      cachedOcrLang = lang;
+      return worker;
+    }
+
+    function groupNativeRunsIntoBoxes(runs, pageWidthPt, pageHeightPt) {
+      const valid = runs.filter(r => r.text && r.text.trim().length > 0);
+      if (!valid.length) return [];
+      valid.sort((a, b) => b.y - a.y || a.x - b.x);
+      const lines = [];
+      for (const run of valid) {
+        let placed = false;
+        for (let i = lines.length - 1; i >= Math.max(0, lines.length - 6); i--) {
+          const line = lines[i];
+          const tol = Math.max(line.fontSize, run.fontSize) * 0.45;
+          if (Math.abs(line.y - run.y) <= tol) {
+            line.runs.push(run);
+            placed = true;
+            break;
+          }
+        }
+        if (!placed) lines.push({ y: run.y, fontSize: run.fontSize, runs: [run] });
+      }
+
+      const boxes = [];
+      for (const line of lines) {
+        line.runs.sort((a, b) => a.x - b.x);
+        // Split into separate horizontal segments if gap > 2.2 * fontSize (preserves multi-column layout!)
+        const segments = [];
+        let curSeg = null;
+        for (const r of line.runs) {
+          const estW = r.width && r.width > 0 ? r.width : r.text.length * r.fontSize * 0.7;
+          if (!curSeg) {
+            curSeg = { runs: [r], x0: r.x, x1: r.x + estW, y: r.y, fontSize: r.fontSize };
+          } else {
+            const gap = r.x - curSeg.x1;
+            if (gap > Math.max(curSeg.fontSize, r.fontSize) * 2.2) {
+              segments.push(curSeg);
+              curSeg = { runs: [r], x0: r.x, x1: r.x + estW, y: r.y, fontSize: r.fontSize };
+            } else {
+              curSeg.runs.push(r);
+              curSeg.x1 = Math.max(curSeg.x1, r.x + estW);
+              curSeg.fontSize = Math.max(curSeg.fontSize, r.fontSize);
+            }
+          }
+        }
+        if (curSeg) segments.push(curSeg);
+
+        for (const seg of segments) {
+          let text = "";
+          let prevEnd = null;
+          let boldChars = 0, totalChars = 0;
+          for (const r of seg.runs) {
+            const t = r.text;
+            if (prevEnd !== null) {
+              const gap = r.x - prevEnd;
+              const lastCh = text[text.length - 1];
+              const nextCh = t[0];
+              if (gap > r.fontSize * 0.25 && lastCh !== " " && nextCh !== " " && !(isCJK(lastCh) && isCJK(nextCh))) {
+                text += " ";
+              }
+            }
+            text += t;
+            const tl = t.trim().length;
+            totalChars += tl;
+            if (r.isBold) boldChars += tl;
+            const estW = r.width && r.width > 0 ? r.width : t.length * r.fontSize * 0.7;
+            prevEnd = r.x + estW;
+          }
+          const cleaned = text.replace(/\s+/g, " ").trim();
+          if (!cleaned) continue;
+
+          // PDF y is bottom-up; convert to top-down page pt
+          const topPt = Math.max(0, pageHeightPt - seg.y - seg.fontSize * 0.95);
+          const heightPt = seg.fontSize * 1.3;
+          const widthPt = Math.max(seg.fontSize * 2, (seg.x1 - seg.x0) * 1.08);
+          boxes.push({
+            text: cleaned,
+            xPt: Math.max(0, seg.x0),
+            yPt: topPt,
+            wPt: Math.min(pageWidthPt - Math.max(0, seg.x0), widthPt),
+            hPt: heightPt,
+            fontSizePt: Math.max(7, Math.min(36, seg.fontSize)),
+            isBold: totalChars > 0 && boldChars / totalChars >= 0.65,
+            textColor: "000000",
+            source: "pdf"
+          });
+        }
+      }
+      return boxes;
+    }
+
     async function parsePDFWithPdfJs(arrayBuffer, options, onProgress) {
       const pdfjsLib = window.pdfjsLib;
       pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
 
-      onProgress(10, "正在使用 PDF.js 解析文件結構...");
+      onProgress(8, "正在使用 PDF.js 解析文件結構...");
       const loadingTask = pdfjsLib.getDocument({
         data: new Uint8Array(arrayBuffer),
         cMapUrl: "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/cmaps/",
@@ -1840,78 +2029,177 @@
       if (!numPages) throw new Error("找不到任何 PDF 頁面");
 
       const rawPages = [];
-      const pageImages = new Array(numPages).fill(null);
+      const pageMeta = [];
+      const wantLayout = options.mode === "layout";
+      const ocrLang = options.ocrLang || "chi_tra+eng";
 
       for (let pageNum = 1; pageNum <= numPages; pageNum++) {
-        const pct = 15 + Math.round((pageNum / numPages) * 70);
-        onProgress(pct, "正在擷取第 " + pageNum + " / " + numPages + " 頁內容...");
+        const pctBase = 12 + Math.round(((pageNum - 1) / numPages) * 76);
+        onProgress(pctBase, "正在解析第 " + pageNum + " / " + numPages + " 頁...");
 
         const page = await pdfDoc.getPage(pageNum);
+        const vp1 = page.getViewport({ scale: 1.0 });
+        const pageWidthPt = vp1.width;
+        const pageHeightPt = vp1.height;
+
         const textContent = await page.getTextContent({ includeMarkedContent: false });
         const styles = textContent.styles || {};
         const runs = [];
 
-        for (const item of textContent.items) {
-          if (!item || typeof item.str !== "string" || item.str.length === 0) continue;
-          const tr = item.transform || [12, 0, 0, 12, 0, 0];
-          const fontSize = Math.max(4, Math.hypot(tr[0], tr[1]) || item.height || 12);
-          const styleInfo = styles[item.fontName] || {};
-          const fontFamily = String(styleInfo.fontFamily || item.fontName || "");
-          const isBold = /bold|black|heavy|demi|semibold|medium/i.test(fontFamily);
-          const isItalic = /italic|oblique/i.test(fontFamily);
-          runs.push({
-            text: item.str,
-            x: tr[4],
-            y: tr[5],
-            fontSize,
-            isBold,
-            isItalic
-          });
+        if (!options.forceOcr) {
+          for (const item of textContent.items) {
+            if (!item || typeof item.str !== "string" || item.str.length === 0) continue;
+            const tr = item.transform || [12, 0, 0, 12, 0, 0];
+            const fontSize = Math.max(4, Math.hypot(tr[0], tr[1]) || item.height || 12);
+            const styleInfo = styles[item.fontName] || {};
+            const fontFamily = String(styleInfo.fontFamily || item.fontName || "");
+            const isBold = /bold|black|heavy|demi|semibold|medium/i.test(fontFamily);
+            const isItalic = /italic|oblique/i.test(fontFamily);
+            runs.push({
+              text: item.str,
+              x: tr[4],
+              y: tr[5],
+              width: item.width || 0,
+              fontSize,
+              isBold,
+              isItalic
+            });
+          }
+        }
+
+        const hasNativeText = runs.some(r => r.text.trim().length > 0);
+        const needCanvas = wantLayout || !hasNativeText;
+        let bgImage = null;
+        let textBoxes = [];
+        let usedOcr = false;
+
+        if (needCanvas && typeof document !== "undefined") {
+          // Render at crisp resolution (2.2x, capped at 2400px max dimension for speed & OCR accuracy)
+          const maxDim = Math.max(pageWidthPt, pageHeightPt);
+          const scale = Math.min(2.4, Math.max(1.5, 2200 / maxDim));
+          const viewport = page.getViewport({ scale });
+          const canvas = document.createElement("canvas");
+          canvas.width = Math.round(viewport.width);
+          canvas.height = Math.round(viewport.height);
+          const ctx = canvas.getContext("2d", { willReadFrequently: true });
+          ctx.fillStyle = "#ffffff";
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          await page.render({ canvasContext: ctx, viewport }).promise;
+
+          if (hasNativeText) {
+            textBoxes = groupNativeRunsIntoBoxes(runs, pageWidthPt, pageHeightPt);
+            // Sample colors & erase original text pixels from background canvas
+            for (const box of textBoxes) {
+              const x0 = box.xPt * scale;
+              const y0 = box.yPt * scale;
+              const x1 = (box.xPt + box.wPt) * scale;
+              const y1 = (box.yPt + box.hPt) * scale;
+              const col = sampleBoxColors(ctx, x0, y0, x1, y1, canvas.width, canvas.height);
+              box.textColor = col.textHex;
+              ctx.fillStyle = col.bgCss;
+              ctx.fillRect(Math.max(0, x0 - 1), Math.max(0, y0), (x1 - x0) + 2, Math.max(1, y1 - y0));
+            }
+          } else if (typeof window !== "undefined" && window.Tesseract) {
+            usedOcr = true;
+            const worker = await getOcrWorker(ocrLang, onProgress);
+            onProgress(pctBase + 5, "第 " + pageNum + " / " + numPages + " 頁無內嵌文字層，正在執行 OCR 文字辨識...");
+            const { data } = await worker.recognize(canvas);
+
+            const ocrLines = (data && Array.isArray(data.lines)) ? data.lines : [];
+            const ocrRunsForFlow = [];
+
+            for (const line of ocrLines) {
+              if (!line || !line.bbox) continue;
+              const conf = typeof line.confidence === "number" ? line.confidence : 0;
+              const cleaned = cleanOcrText(line.text || "");
+              if (!cleaned) continue;
+              // Filter out diagram noise (very low confidence or single punctuation mark)
+              if (conf < 32) continue;
+              if (cleaned.length === 1 && !/[0-9A-Za-z\u4E00-\u9FFF]/.test(cleaned)) continue;
+
+              const { x0, y0, x1, y1 } = line.bbox;
+              const bw = x1 - x0;
+              const bh = y1 - y0;
+              if (bw < 4 || bh < 6) continue;
+
+              const col = sampleBoxColors(ctx, x0, y0, x1, y1, canvas.width, canvas.height);
+              const xPt = x0 / scale;
+              const yPt = y0 / scale;
+              const wPt = (bw / scale) * 1.12;
+              const hPt = (bh / scale) * 1.15;
+              const fontSizePt = Math.max(7, Math.min(34, (bh / scale) * 0.78));
+
+              textBoxes.push({
+                text: cleaned,
+                xPt,
+                yPt,
+                wPt: Math.min(pageWidthPt - xPt, Math.max(wPt, fontSizePt * 1.5)),
+                hPt,
+                fontSizePt,
+                isBold: col.isDarkBg || fontSizePt >= 14,
+                textColor: col.textHex,
+                source: "ocr"
+              });
+
+              ocrRunsForFlow.push({
+                text: cleaned,
+                x: xPt,
+                y: pageHeightPt - yPt - fontSizePt,
+                width: wPt,
+                fontSize: fontSizePt,
+                isBold: col.isDarkBg || fontSizePt >= 14,
+                isItalic: false
+              });
+            }
+
+            // Erase recognized text regions from background canvas (keeping diagrams, borders, tables intact!)
+            for (const line of ocrLines) {
+              if (!line || !line.bbox) continue;
+              const conf = typeof line.confidence === "number" ? line.confidence : 0;
+              const cleaned = cleanOcrText(line.text || "");
+              if (!cleaned || conf < 32) continue;
+              if (cleaned.length === 1 && !/[0-9A-Za-z\u4E00-\u9FFF]/.test(cleaned)) continue;
+              const { x0, y0, x1, y1 } = line.bbox;
+              if ((x1 - x0) < 4 || (y1 - y0) < 6) continue;
+              const col = sampleBoxColors(ctx, x0, y0, x1, y1, canvas.width, canvas.height);
+              ctx.fillStyle = col.bgCss;
+              // Slightly inset vertically by 1px to avoid clipping adjacent thin table borders
+              ctx.fillRect(Math.max(0, x0 - 1), Math.max(0, y0 + 0.5), (x1 - x0) + 2, Math.max(1, (y1 - y0) - 1));
+            }
+
+            for (const r of ocrRunsForFlow) runs.push(r);
+          }
+
+          const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/jpeg", 0.88));
+          if (blob) {
+            const imgBytes = new Uint8Array(await blob.arrayBuffer());
+            bgImage = {
+              bytes: imgBytes,
+              widthPx: canvas.width,
+              heightPx: canvas.height,
+              dataUrl: canvas.toDataURL("image/jpeg", 0.65)
+            };
+          }
         }
 
         rawPages.push(runs);
-
-        // If page has no extractable text (scanned/image PDF), render page to JPEG so Word is never blank!
-        const hasText = runs.some(r => r.text.trim().length > 0);
-        if (!hasText && typeof document !== "undefined") {
-          try {
-            onProgress(pct, "第 " + pageNum + " 頁為掃描影像，正在轉換頁面圖片...");
-            const viewport = page.getViewport({ scale: 1.6 });
-            const canvas = document.createElement("canvas");
-            canvas.width = Math.round(viewport.width);
-            canvas.height = Math.round(viewport.height);
-            const ctx = canvas.getContext("2d");
-            ctx.fillStyle = "#ffffff";
-            ctx.fillRect(0, 0, canvas.width, canvas.height);
-            await page.render({ canvasContext: ctx, viewport }).promise;
-            const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/jpeg", 0.86));
-            if (blob) {
-              const imgBytes = new Uint8Array(await blob.arrayBuffer());
-              const dataUrl = canvas.toDataURL("image/jpeg", 0.72);
-              pageImages[pageNum - 1] = {
-                bytes: imgBytes,
-                widthPx: canvas.width,
-                heightPx: canvas.height,
-                dataUrl
-              };
-            }
-          } catch (imgErr) {
-            console.warn("Page image render fallback failed:", imgErr);
-          }
-        }
+        pageMeta.push({ pageWidthPt, pageHeightPt, bgImage, textBoxes, usedOcr });
       }
 
-      onProgress(92, "正在重組段落與標題格式...");
+      onProgress(94, "正在重組版面與文字結構...");
       const structured = buildStructuredDocument(rawPages, options);
       for (let i = 0; i < structured.length; i++) {
-        if (pageImages[i]) structured[i].image = pageImages[i];
+        structured[i].widthPt = pageMeta[i].pageWidthPt;
+        structured[i].heightPt = pageMeta[i].pageHeightPt;
+        structured[i].image = pageMeta[i].bgImage;
+        structured[i].textBoxes = pageMeta[i].textBoxes;
+        structured[i].usedOcr = pageMeta[i].usedOcr;
       }
       onProgress(100, "解析完成");
       return structured;
     }
 
     async function parsePDFFile(arrayBuffer, options, onProgress) {
-      // Prefer Mozilla PDF.js (full CJK CMap, encryption, font & image support)
       if (typeof window !== "undefined" && window.pdfjsLib) {
         try {
           return await parsePDFWithPdfJs(arrayBuffer, options, onProgress);
@@ -1923,16 +2211,13 @@
         }
       }
 
-      // Built-in pure-JS fallback (works offline / inside restricted sandboxes)
       const bytes = new Uint8Array(arrayBuffer);
       onProgress(10, "正在解析 PDF 檔案結構...");
       const pdf = new PDFDocument(bytes);
       await pdf.init();
 
       const pages = await pdf.getPages();
-      if (pages.length === 0) {
-        throw new Error("找不到任何 PDF 頁面");
-      }
+      if (pages.length === 0) throw new Error("找不到任何 PDF 頁面");
 
       const rawPages = [];
       for (let i = 0; i < pages.length; i++) {
@@ -1963,7 +2248,6 @@
 
         const runs = await extractRunsFromStream(pdf, merged, resources);
         rawPages.push(runs);
-
         if (i % 4 === 3) await new Promise(r => setTimeout(r, 0));
       }
 
@@ -2084,78 +2368,146 @@
         .replace(/'/g, "&apos;");
     }
 
+    function makeSectPr(wPt, hPt, zeroMargins) {
+      const wTwips = Math.round((wPt || 595.3) * 20);
+      const hTwips = Math.round((hPt || 841.9) * 20);
+      const orientAttr = wTwips > hTwips ? " w:orient=\"landscape\"" : "";
+      const mar = zeroMargins
+        ? "<w:pgMar w:top=\"0\" w:right=\"0\" w:bottom=\"0\" w:left=\"0\" w:header=\"0\" w:footer=\"0\" w:gutter=\"0\"/>"
+        : "<w:pgMar w:top=\"1440\" w:right=\"1440\" w:bottom=\"1440\" w:left=\"1440\" w:header=\"720\" w:footer=\"720\" w:gutter=\"0\"/>";
+      return "<w:sectPr><w:pgSz w:w=\"" + wTwips + "\" w:h=\"" + hTwips + "\"" + orientAttr + "/>" + mar + "</w:sectPr>";
+    }
+
     function generateDocxBytes(pages, options) {
       const font = escapeXml(options.font || "Microsoft JhengHei");
+      const isLayoutMode = options.mode === "layout" && pages.some(p => p.image && p.widthPt && p.heightPt);
       const mediaFiles = [];
       const extraRels = [];
-      let relIdCounter = 4; // rId1=styles, rId2=settings, rId3=fontTable
+      let relIdCounter = 4;
       let docPrId = 1;
-
       const bodyParts = [];
-      for (let i = 0; i < pages.length; i++) {
-        const page = pages[i];
-        if (i > 0 && options.pageBreaks) {
-          bodyParts.push("<w:p><w:r><w:br w:type=\"page\"/></w:r></w:p>");
+
+      if (isLayoutMode) {
+        // Layout-Preserving Mode: cleaned background (diagrams/borders/tables) + positioned editable text boxes!
+        for (let i = 0; i < pages.length; i++) {
+          const page = pages[i];
+          const wPt = page.widthPt || 595.3;
+          const hPt = page.heightPt || 841.9;
+          const pgWEmu = Math.round(wPt * 12700);
+          const pgHEmu = Math.round(hPt * 12700);
+          const runsXml = [];
+
+          if (page.image && page.image.bytes) {
+            const rId = "rId" + (relIdCounter++);
+            const fileName = "media/bg_" + page.pageNumber + ".jpg";
+            mediaFiles.push({ name: "word/" + fileName, content: page.image.bytes });
+            extraRels.push("<Relationship Id=\"" + rId + "\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/image\" Target=\"" + fileName + "\"/>");
+            const bgId = docPrId++;
+            runsXml.push(
+              "<w:r><w:drawing>" +
+              "<wp:anchor distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\" simplePos=\"0\" relativeHeight=\"100\" behindDoc=\"1\" locked=\"0\" layoutInCell=\"1\" allowOverlap=\"1\">" +
+              "<wp:simplePos x=\"0\" y=\"0\"/>" +
+              "<wp:positionH relativeFrom=\"page\"><wp:posOffset>0</wp:posOffset></wp:positionH>" +
+              "<wp:positionV relativeFrom=\"page\"><wp:posOffset>0</wp:posOffset></wp:positionV>" +
+              "<wp:extent cx=\"" + pgWEmu + "\" cy=\"" + pgHEmu + "\"/>" +
+              "<wp:effectExtent l=\"0\" t=\"0\" r=\"0\" b=\"0\"/>" +
+              "<wp:wrapNone/>" +
+              "<wp:docPr id=\"" + bgId + "\" name=\"PageBg" + page.pageNumber + "\"/>" +
+              "<wp:cNvGraphicFramePr/>" +
+              "<a:graphic><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/picture\">" +
+              "<pic:pic><pic:nvPicPr><pic:cNvPr id=\"" + bgId + "\" name=\"bg_" + page.pageNumber + ".jpg\"/><pic:cNvPicPr/></pic:nvPicPr>" +
+              "<pic:blipFill><a:blip r:embed=\"" + rId + "\"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>" +
+              "<pic:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"" + pgWEmu + "\" cy=\"" + pgHEmu + "\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></pic:spPr>" +
+              "</pic:pic></a:graphicData></a:graphic>" +
+              "</wp:anchor></w:drawing></w:r>"
+            );
+          }
+
+          const boxes = page.textBoxes || [];
+          for (let b = 0; b < boxes.length; b++) {
+            const box = boxes[b];
+            const txt = (box.text || "").trim();
+            if (!txt) continue;
+
+            const xEmu = Math.max(0, Math.round(box.xPt * 12700));
+            const yEmu = Math.max(0, Math.round(box.yPt * 12700));
+            const wEmu = Math.max(127000, Math.round(box.wPt * 12700));
+            const hEmu = Math.max(101600, Math.round(box.hPt * 12700));
+            const szHalfPt = Math.max(12, Math.min(72, Math.round((box.fontSizePt || 11) * 2)));
+            const colorHex = box.textColor || "000000";
+            const boldXml = box.isBold ? "<w:b/><w:bCs/>" : "";
+            const tbId = docPrId++;
+            const relH = 200 + b;
+            const safeTxt = escapeXml(txt);
+
+            const txbxInner =
+              "<w:txbxContent><w:p><w:pPr><w:spacing w:before=\"0\" w:after=\"0\" w:line=\"240\" w:lineRule=\"auto\"/></w:pPr>" +
+              "<w:r><w:rPr><w:rFonts w:ascii=\"" + font + "\" w:hAnsi=\"" + font + "\" w:eastAsia=\"" + font + "\" w:cs=\"" + font + "\"/>" +
+              boldXml + "<w:color w:val=\"" + colorHex + "\"/><w:sz w:val=\"" + szHalfPt + "\"/><w:szCs w:val=\"" + szHalfPt + "\"/></w:rPr>" +
+              "<w:t xml:space=\"preserve\">" + safeTxt + "</w:t></w:r></w:p></w:txbxContent>";
+
+            runsXml.push(
+              "<w:r><mc:AlternateContent><mc:Choice Requires=\"wps\"><w:drawing>" +
+              "<wp:anchor distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\" simplePos=\"0\" relativeHeight=\"" + relH + "\" behindDoc=\"0\" locked=\"0\" layoutInCell=\"1\" allowOverlap=\"1\">" +
+              "<wp:simplePos x=\"0\" y=\"0\"/>" +
+              "<wp:positionH relativeFrom=\"page\"><wp:posOffset>" + xEmu + "</wp:posOffset></wp:positionH>" +
+              "<wp:positionV relativeFrom=\"page\"><wp:posOffset>" + yEmu + "</wp:posOffset></wp:positionV>" +
+              "<wp:extent cx=\"" + wEmu + "\" cy=\"" + hEmu + "\"/>" +
+              "<wp:effectExtent l=\"0\" t=\"0\" r=\"0\" b=\"0\"/>" +
+              "<wp:wrapNone/>" +
+              "<wp:docPr id=\"" + tbId + "\" name=\"TextBox" + tbId + "\"/>" +
+              "<wp:cNvGraphicFramePr/>" +
+              "<a:graphic><a:graphicData uri=\"http://schemas.microsoft.com/office/word/2010/wordprocessingShape\">" +
+              "<wps:wsp><wps:cNvSpPr txBox=\"1\"/>" +
+              "<wps:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"" + wEmu + "\" cy=\"" + hEmu + "\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom><a:noFill/><a:ln><a:noFill/></a:ln></wps:spPr>" +
+              "<wps:txbx>" + txbxInner + "</wps:txbx>" +
+              "<wps:bodyPr lIns=\"0\" tIns=\"0\" rIns=\"0\" bIns=\"0\" wrap=\"square\" anchor=\"t\"><a:noAutofit/></wps:bodyPr>" +
+              "</wps:wsp></a:graphicData></a:graphic>" +
+              "</wp:anchor></w:drawing></mc:Choice>" +
+              "<mc:Fallback><w:pict><v:shape id=\"TextBox" + tbId + "\" type=\"#_x0000_t202\" style=\"position:absolute;left:" + box.xPt.toFixed(1) + "pt;top:" + box.yPt.toFixed(1) + "pt;width:" + box.wPt.toFixed(1) + "pt;height:" + box.hPt.toFixed(1) + "pt;z-index:" + relH + "\" filled=\"f\" stroked=\"f\"><v:textbox inset=\"0,0,0,0\">" + txbxInner + "</v:textbox></v:shape></w:pict></mc:Fallback>" +
+              "</mc:AlternateContent></w:r>"
+            );
+          }
+
+          if (i < pages.length - 1) {
+            bodyParts.push("<w:p><w:pPr>" + makeSectPr(wPt, hPt, true) + "</w:pPr>" + runsXml.join("") + "</w:p>");
+          } else {
+            bodyParts.push("<w:p>" + runsXml.join("") + "</w:p>");
+          }
         }
-
-        if (page.blocks && page.blocks.length > 0) {
-          for (const blk of page.blocks) {
-            const text = blk.text || "";
-            const lines = text.split(/\r?\n/);
-            let styleId = "Normal";
-            let szVal = "22";
-            let isHeading = false;
-            if (blk.type === "h1") { styleId = "Heading1"; szVal = "36"; isHeading = true; }
-            else if (blk.type === "h2") { styleId = "Heading2"; szVal = "30"; isHeading = true; }
-            else if (blk.type === "h3") { styleId = "Heading3"; szVal = "26"; isHeading = true; }
-
-            const pPr = "<w:pPr><w:pStyle w:val=\"" + styleId + "\"/></w:pPr>";
-            const boldXml = (blk.isBold || isHeading) ? "<w:b/><w:bCs/>" : "";
-            const rPr = "<w:rPr><w:rFonts w:ascii=\"" + font + "\" w:hAnsi=\"" + font + "\" w:eastAsia=\"" + font + "\" w:cs=\"" + font + "\"/>" + boldXml + "<w:color w:val=\"000000\"/><w:sz w:val=\"" + szVal + "\"/><w:szCs w:val=\"" + szVal + "\"/></w:rPr>";
-
-            const runInner = lines.map((line, idx) => {
-              const br = idx > 0 ? "<w:br/>" : "";
-              return br + "<w:t xml:space=\"preserve\">" + escapeXml(line) + "</w:t>";
-            }).join("");
-
-            bodyParts.push("<w:p>" + pPr + "<w:r>" + rPr + runInner + "</w:r></w:p>");
+      } else {
+        // Flowing Document Mode
+        for (let i = 0; i < pages.length; i++) {
+          const page = pages[i];
+          if (i > 0 && options.pageBreaks) {
+            bodyParts.push("<w:p><w:r><w:br w:type=\"page\"/></w:r></w:p>");
           }
-        } else if (page.image && page.image.bytes) {
-          // Embed scanned page image into Word document (A4 usable width ~ 16cm = 5760000 EMU)
-          const rId = "rId" + (relIdCounter++);
-          const fileName = "media/page_" + page.pageNumber + ".jpg";
-          mediaFiles.push({ name: "word/" + fileName, content: page.image.bytes });
-          extraRels.push("<Relationship Id=\"" + rId + "\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/image\" Target=\"" + fileName + "\"/>");
-
-          const maxW = 5760000; // ~16cm
-          const maxH = 8280000; // ~23cm
-          const aspect = (page.image.heightPx || 1400) / (page.image.widthPx || 1000);
-          let cx = maxW;
-          let cy = Math.round(cx * aspect);
-          if (cy > maxH) {
-            cy = maxH;
-            cx = Math.round(cy / aspect);
+          if (page.blocks && page.blocks.length > 0) {
+            for (const blk of page.blocks) {
+              const text = blk.text || "";
+              const lines = text.split(/\r?\n/);
+              let styleId = "Normal", szVal = "22", isHeading = false;
+              if (blk.type === "h1") { styleId = "Heading1"; szVal = "36"; isHeading = true; }
+              else if (blk.type === "h2") { styleId = "Heading2"; szVal = "30"; isHeading = true; }
+              else if (blk.type === "h3") { styleId = "Heading3"; szVal = "26"; isHeading = true; }
+              const pPr = "<w:pPr><w:pStyle w:val=\"" + styleId + "\"/></w:pPr>";
+              const boldXml = (blk.isBold || isHeading) ? "<w:b/><w:bCs/>" : "";
+              const rPr = "<w:rPr><w:rFonts w:ascii=\"" + font + "\" w:hAnsi=\"" + font + "\" w:eastAsia=\"" + font + "\" w:cs=\"" + font + "\"/>" + boldXml + "<w:color w:val=\"000000\"/><w:sz w:val=\"" + szVal + "\"/><w:szCs w:val=\"" + szVal + "\"/></w:rPr>";
+              const runInner = lines.map((line, idx) => (idx > 0 ? "<w:br/>" : "") + "<w:t xml:space=\"preserve\">" + escapeXml(line) + "</w:t>").join("");
+              bodyParts.push("<w:p>" + pPr + "<w:r>" + rPr + runInner + "</w:r></w:p>");
+            }
           }
-          const id = docPrId++;
-          bodyParts.push(
-            "<w:p><w:r><w:drawing>" +
-            "<wp:inline distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\">" +
-            "<wp:extent cx=\"" + cx + "\" cy=\"" + cy + "\"/>" +
-            "<wp:docPr id=\"" + id + "\" name=\"Page " + page.pageNumber + "\"/>" +
-            "<a:graphic xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\">" +
-            "<a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/picture\">" +
-            "<pic:pic xmlns:pic=\"http://schemas.openxmlformats.org/drawingml/2006/picture\">" +
-            "<pic:nvPicPr><pic:cNvPr id=\"" + id + "\" name=\"page_" + page.pageNumber + ".jpg\"/><pic:cNvPicPr/></pic:nvPicPr>" +
-            "<pic:blipFill><a:blip r:embed=\"" + rId + "\"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>" +
-            "<pic:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"" + cx + "\" cy=\"" + cy + "\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></pic:spPr>" +
-            "</pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>"
-          );
         }
       }
 
       if (bodyParts.length === 0) {
         bodyParts.push("<w:p><w:r><w:t></w:t></w:r></w:p>");
       }
+
+      const lastPage = pages[pages.length - 1] || {};
+      const finalSectPr = isLayoutMode
+        ? makeSectPr(lastPage.widthPt || 595.3, lastPage.heightPt || 841.9, true)
+        : makeSectPr(595.3, 841.9, false);
 
       const jpgDefault = mediaFiles.length > 0 ? "  <Default Extension=\"jpg\" ContentType=\"image/jpeg\"/>\n" : "";
 
@@ -2175,7 +2527,7 @@
       const rootRelsXml = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n" +
         "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">\n" +
         "  <Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/>\n" +
-        "  <Relationship Id=\"rId2\" Type=\"http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties\" Target=\"docProps/core.xml\"/>\n" +
+        "  <Relationship Id=\"rId2\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/metadata/core-properties\" Target=\"docProps/core.xml\"/>\n" +
         "  <Relationship Id=\"rId3\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/extended-properties\" Target=\"docProps/app.xml\"/>\n" +
         "</Relationships>";
 
@@ -2223,13 +2575,10 @@
         "</w:styles>";
 
       const documentXml = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n" +
-        "<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" xmlns:wp=\"http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing\" xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:pic=\"http://schemas.openxmlformats.org/drawingml/2006/picture\">\n" +
+        "<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" xmlns:wp=\"http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing\" xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:pic=\"http://schemas.openxmlformats.org/drawingml/2006/picture\" xmlns:wps=\"http://schemas.microsoft.com/office/word/2010/wordprocessingShape\" xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\" xmlns:v=\"urn:schemas-microsoft-com:vml\" mc:Ignorable=\"wps\">\n" +
         "  <w:body>\n" +
         "    " + bodyParts.join("\n    ") + "\n" +
-        "    <w:sectPr>\n" +
-        "      <w:pgSz w:w=\"11906\" w:h=\"16838\"/>\n" +
-        "      <w:pgMar w:top=\"1440\" w:right=\"1440\" w:bottom=\"1440\" w:left=\"1440\" w:header=\"720\" w:footer=\"720\" w:gutter=\"0\"/>\n" +
-        "    </w:sectPr>\n" +
+        "    " + finalSectPr + "\n" +
         "  </w:body>\n" +
         "</w:document>";
 
@@ -2283,6 +2632,9 @@
     const optDetectHeadings = document.getElementById("opt-detect-headings");
     const optPageBreaks = document.getElementById("opt-page-breaks");
     const optFont = document.getElementById("opt-font");
+    const optMode = document.getElementById("opt-mode");
+    const optOcrLang = document.getElementById("opt-ocr-lang");
+    const optForceOcr = document.getElementById("opt-force-ocr");
 
     const isInIframe = (() => {
       try { return window.self !== window.top; } catch (_) { return true; }
@@ -2406,6 +2758,28 @@
           empty.className = "preview-empty";
           empty.textContent = "（此頁未偵測到可擷取文字）";
           pageWrap.appendChild(empty);
+        } else if (optMode.value === "layout" && page.textBoxes && page.textBoxes.length > 0) {
+          if (page.usedOcr) {
+            const badge = document.createElement("p");
+            badge.className = "preview-empty";
+            badge.style.marginBottom = "10px";
+            badge.textContent = "已透過 OCR 辨識出 " + page.textBoxes.length + " 個可編輯文字方塊（原圖表與排版已保留於背景，點擊下方文字可微調錯字）：";
+            pageWrap.appendChild(badge);
+          }
+          for (let bIdx = 0; bIdx < page.textBoxes.length; bIdx++) {
+            const box = page.textBoxes[bIdx];
+            totalBlocks++;
+            totalChars += (box.text || "").length;
+            const el = document.createElement("p");
+            el.contentEditable = "true";
+            el.spellcheck = false;
+            el.textContent = box.text;
+            el.className = "preview-block preview-p" + (box.isBold ? " preview-bold" : "");
+            el.addEventListener("input", () => {
+              box.text = el.innerText;
+            });
+            pageWrap.appendChild(el);
+          }
         } else {
           for (let bIdx = 0; bIdx < page.blocks.length; bIdx++) {
             const blk = page.blocks[bIdx];
@@ -2444,6 +2818,7 @@
     async function downloadDocx() {
       if (!convertedPages || !selectedFile) return;
       const docxBytes = generateDocxBytes(convertedPages, {
+        mode: optMode.value,
         pageBreaks: optPageBreaks.checked,
         font: optFont.value
       });
@@ -2561,6 +2936,9 @@
         const pages = await parsePDFFile(
           buffer,
           {
+            mode: optMode.value,
+            ocrLang: optOcrLang.value,
+            forceOcr: optForceOcr.checked,
             mergeLines: optMergeLines.checked,
             detectHeadings: optDetectHeadings.checked
           },
@@ -2584,7 +2962,10 @@
           showAlert("warning", "已讀取此 PDF，但未偵測到文字內容。此檔案可能為掃描圖片型 PDF（無內嵌文字層），需先進行 OCR 辨識才能轉出可編輯文字。");
           statusText.textContent = "完成（未偵測到文字層）";
         } else {
-          showAlert("success", "轉換成功！共擷取 " + pages.length + " 頁、" + totalChars.toLocaleString() + " 個字元。您可以在下方預覽或微調文字，然後點擊綠色按鈕下載 Word (.docx) 檔案。");
+          const ocrCount = pages.filter(p => p.usedOcr).length;
+          const ocrNote = ocrCount > 0 ? "（其中 " + ocrCount + " 頁已自動完成 OCR 文字辨識）" : "";
+          const modeNote = optMode.value === "layout" ? "已保留原圖表排版並轉為可編輯文字方塊。" : "";
+          showAlert("success", "轉換成功！" + ocrNote + "共擷取 " + pages.length + " 頁、" + totalChars.toLocaleString() + " 個字元。" + modeNote + "您可以在下方微調文字後下載 Word (.docx) 檔案。");
           statusText.textContent = "轉換完成，可立即下載";
         }
         fileMetaEl.textContent = formatBytes(selectedFile.size) + "・共 " + pages.length + " 頁";
