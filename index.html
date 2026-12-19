@@ -1,0 +1,2453 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PDF 轉 Word 轉換器｜免費本機離線轉檔 (.docx)</title>
+  <meta name="description" content="於瀏覽器本機將 PDF 檔案轉換為可編輯的 Word (.docx) 檔案並立即下載，支援繁體中文、自動標題偵測與段落重組。" />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    :root {
+      color-scheme: light;
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --surface-subtle: #f1f5f9;
+      --border: #e2e8f0;
+      --border-strong: #cbd5e1;
+      --text: #0f172a;
+      --text-muted: #475569;
+      --text-soft: #64748b;
+      --primary: #2563eb;
+      --primary-hover: #1d4ed8;
+      --primary-soft: #eff6ff;
+      --success: #059669;
+      --success-hover: #047857;
+      --success-soft: #ecfdf5;
+      --success-border: #a7f3d0;
+      --warning: #b45309;
+      --warning-soft: #fffbeb;
+      --warning-border: #fde68a;
+      --error: #dc2626;
+      --error-soft: #fef2f2;
+      --error-border: #fecaca;
+      --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
+      --shadow-md: 0 4px 14px rgba(15, 23, 42, 0.06);
+      --radius-lg: 14px;
+      --radius-md: 10px;
+      --radius-sm: 7px;
+    }
+
+    body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      font-size: 15px;
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .container {
+      max-width: 820px;
+      margin: 0 auto;
+      padding: 28px 18px 48px;
+    }
+
+    /* Header */
+    .header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 12px;
+      padding-bottom: 18px;
+      margin-bottom: 22px;
+      border-bottom: 1px solid var(--border);
+    }
+    .header h1 {
+      margin: 0;
+      font-size: 1.6rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: var(--text);
+    }
+    .header p {
+      margin: 6px 0 0;
+      font-size: 0.9rem;
+      color: var(--text-muted);
+    }
+    .code-tag {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.82em;
+      padding: 2px 6px;
+      border-radius: 5px;
+      background: var(--surface-subtle);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+    .privacy-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.8rem;
+      color: var(--success);
+      background: var(--success-soft);
+      border: 1px solid var(--success-border);
+      padding: 5px 10px;
+      border-radius: 999px;
+      font-weight: 500;
+      white-space: nowrap;
+    }
+    .privacy-badge svg { width: 15px; height: 15px; flex-shrink: 0; }
+
+    /* Cards */
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      box-shadow: var(--shadow-md);
+      padding: 22px;
+      margin-bottom: 20px;
+    }
+
+    /* Dropzone */
+    .dropzone {
+      border: 2px dashed var(--border-strong);
+      border-radius: var(--radius-md);
+      padding: 36px 20px;
+      text-align: center;
+      cursor: pointer;
+      background: var(--bg);
+      transition: border-color 0.18s ease, background-color 0.18s ease, transform 0.12s ease;
+    }
+    .dropzone:hover, .dropzone:focus-visible, .dropzone-active {
+      border-color: var(--primary);
+      background: var(--primary-soft);
+      outline: none;
+    }
+    .dropzone-icon {
+      width: 48px;
+      height: 48px;
+      margin: 0 auto 12px;
+      border-radius: 999px;
+      background: #dbeafe;
+      color: var(--primary);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .dropzone-icon svg { width: 22px; height: 22px; }
+    .dropzone-title {
+      margin: 0;
+      font-size: 0.98rem;
+      font-weight: 600;
+      color: var(--text);
+    }
+    .dropzone-link {
+      color: var(--primary);
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+    .dropzone-sub {
+      margin: 6px 0 0;
+      font-size: 0.82rem;
+      color: var(--text-soft);
+    }
+
+    /* File Info Bar */
+    .file-info {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 14px;
+      border-radius: var(--radius-md);
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+    }
+    .file-info-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+      flex: 1;
+    }
+    .pdf-badge {
+      width: 40px;
+      height: 40px;
+      border-radius: 8px;
+      background: var(--error-soft);
+      border: 1px solid var(--error-border);
+      color: var(--error);
+      font-family: ui-monospace, monospace;
+      font-size: 0.75rem;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .file-name {
+      margin: 0;
+      font-size: 0.92rem;
+      font-weight: 600;
+      color: var(--text);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .file-meta {
+      margin: 2px 0 0;
+      font-size: 0.78rem;
+      color: var(--text-soft);
+    }
+    .file-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+
+    /* Options */
+    .options-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px 18px;
+      margin-top: 18px;
+      padding-top: 16px;
+      border-top: 1px solid var(--border);
+      font-size: 0.88rem;
+    }
+    @media (max-width: 600px) {
+      .options-grid { grid-template-columns: 1fr; }
+      .card { padding: 16px; }
+    }
+    .opt-check {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      cursor: pointer;
+      user-select: none;
+      color: var(--text);
+    }
+    .opt-check input[type="checkbox"] {
+      width: 16px;
+      height: 16px;
+      accent-color: var(--primary);
+      cursor: pointer;
+    }
+    .opt-select-wrap {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      color: var(--text-muted);
+    }
+    .opt-select {
+      flex: 1;
+      min-width: 0;
+      font-size: 0.84rem;
+      padding: 6px 10px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--text);
+      font-family: inherit;
+    }
+    .opt-select:focus {
+      outline: 2px solid var(--primary);
+      outline-offset: 1px;
+    }
+
+    /* Buttons */
+    .actions-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      margin-top: 18px;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      padding: 10px 18px;
+      border-radius: var(--radius-sm);
+      font-size: 0.9rem;
+      font-weight: 600;
+      font-family: inherit;
+      border: 1px solid transparent;
+      cursor: pointer;
+      transition: background-color 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
+    }
+    .btn svg { width: 17px; height: 17px; flex-shrink: 0; }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .btn-primary {
+      background: var(--primary);
+      color: #ffffff;
+    }
+    .btn-primary:hover:not(:disabled) { background: var(--primary-hover); }
+    .btn-success {
+      background: var(--success);
+      color: #ffffff;
+    }
+    .btn-success:hover:not(:disabled) { background: var(--success-hover); }
+    .btn-secondary {
+      background: var(--surface);
+      color: var(--text);
+      border-color: var(--border-strong);
+    }
+    .btn-secondary:hover:not(:disabled) { background: var(--surface-subtle); }
+    .btn-sm {
+      padding: 6px 12px;
+      font-size: 0.8rem;
+    }
+    .btn-sm svg { width: 14px; height: 14px; }
+    .btn-ghost {
+      background: transparent;
+      color: var(--text-soft);
+      padding: 6px 10px;
+      font-size: 0.8rem;
+    }
+    .btn-ghost:hover { color: var(--error); }
+
+    .status-text {
+      font-size: 0.82rem;
+      color: var(--text-muted);
+    }
+
+    /* Progress & Alerts */
+    .progress-wrap { margin-top: 14px; }
+    .progress-track {
+      width: 100%;
+      height: 7px;
+      border-radius: 999px;
+      background: var(--surface-subtle);
+      overflow: hidden;
+    }
+    .progress-bar {
+      height: 100%;
+      background: var(--primary);
+      width: 0%;
+      transition: width 0.2s ease;
+    }
+    .progress-detail {
+      margin: 6px 0 0;
+      font-size: 0.8rem;
+      color: var(--text-soft);
+    }
+
+    .alert {
+      margin-top: 14px;
+      padding: 11px 14px;
+      border-radius: var(--radius-sm);
+      font-size: 0.86rem;
+      border: 1px solid var(--border);
+      line-height: 1.5;
+    }
+    .alert-success { background: var(--success-soft); border-color: var(--success-border); color: #065f46; }
+    .alert-warning { background: var(--warning-soft); border-color: var(--warning-border); color: var(--warning); }
+    .alert-error { background: var(--error-soft); border-color: var(--error-border); color: var(--error); }
+    .alert-info { background: var(--surface-subtle); border-color: var(--border); color: var(--text-muted); font-size: 0.8rem; }
+
+    /* Preview Section */
+    .result-card {
+      padding: 0;
+      overflow: hidden;
+    }
+    .result-header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 14px 18px;
+      background: var(--surface-subtle);
+      border-bottom: 1px solid var(--border);
+    }
+    .stats-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px;
+      font-size: 0.82rem;
+      color: var(--text-muted);
+    }
+    .stats-title { font-weight: 700; color: var(--text); }
+    .preview-container {
+      padding: 20px;
+      max-height: 540px;
+      overflow-y: auto;
+      background: var(--bg);
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+    .preview-page {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 18px 20px;
+      box-shadow: var(--shadow-sm);
+    }
+    .preview-page-header {
+      font-size: 0.78rem;
+      font-weight: 600;
+      color: var(--text-soft);
+      padding-bottom: 8px;
+      margin-bottom: 12px;
+      border-bottom: 1px solid var(--border);
+    }
+    .preview-empty {
+      font-size: 0.84rem;
+      color: var(--text-soft);
+      font-style: italic;
+      margin: 0;
+    }
+    .preview-block {
+      margin: 0 0 10px;
+      padding: 2px 4px;
+      border-radius: 4px;
+      white-space: pre-wrap;
+      color: var(--text);
+    }
+    .preview-block:last-child { margin-bottom: 0; }
+    .preview-block:focus {
+      outline: 2px solid var(--primary);
+      outline-offset: 2px;
+      background: var(--primary-soft);
+    }
+    .preview-h1 { font-size: 1.2rem; font-weight: 700; }
+    .preview-h2 { font-size: 1.06rem; font-weight: 700; }
+    .preview-h3 { font-size: 0.96rem; font-weight: 600; }
+    .preview-p { font-size: 0.92rem; }
+    .preview-bold { font-weight: 600; }
+
+    .footer {
+      font-size: 0.8rem;
+      color: var(--text-soft);
+      line-height: 1.6;
+      padding-top: 4px;
+    }
+    .footer p { margin: 0; }
+
+    .hidden { display: none !important; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .spin { animation: spin 1s linear infinite; }
+  </style>
+</head>
+<body>
+  <main class="container">
+    <header class="header">
+      <div>
+        <h1>PDF 轉 Word 轉換器</h1>
+        <p>上傳 PDF 檔案，即時轉換為可編輯的 <code class="code-tag">.docx</code> 文件並下載</p>
+      </div>
+      <div class="privacy-badge">
+        <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75m-3-7.036A11.959 11.959 0 013.598 6 11.99 11.99 0 003 9.749c0 5.592 3.824 10.29 9 11.623 5.176-1.332 9-6.03 9-11.622 0-1.31-.21-2.571-.598-3.751h-.152c-3.196 0-6.1-1.248-8.25-3.285z" />
+        </svg>
+        <span>本機瀏覽器轉換・不上傳伺服器</span>
+      </div>
+    </header>
+
+    <section class="card" aria-label="上傳 PDF 檔案">
+      <div id="dropzone" class="dropzone" role="button" tabindex="0" aria-label="點擊或拖曳 PDF 檔案至此處上傳">
+        <input id="file-input" type="file" accept=".pdf,application/pdf" class="hidden" />
+        <div class="dropzone-icon">
+          <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5m-13.5-9L12 3m0 0l4.5 4.5M12 3v13.5" />
+          </svg>
+        </div>
+        <p class="dropzone-title">拖曳 PDF 檔案到這裡，或 <span class="dropzone-link">選擇檔案</span></p>
+        <p class="dropzone-sub">支援繁體中文、簡體中文、英文及多頁文字型 PDF（最大建議 50 MB）</p>
+      </div>
+
+      <div id="file-info" class="file-info hidden">
+        <div class="file-info-left">
+          <div class="pdf-badge">PDF</div>
+          <div style="min-width:0; flex:1;">
+            <p id="file-name" class="file-name"></p>
+            <p id="file-meta" class="file-meta"></p>
+          </div>
+        </div>
+        <div class="file-actions">
+          <button id="btn-change-file" type="button" class="btn btn-secondary btn-sm">更換檔案</button>
+          <button id="btn-clear-file" type="button" class="btn btn-ghost">移除</button>
+        </div>
+      </div>
+
+      <div class="options-grid">
+        <label class="opt-check">
+          <input id="opt-merge-lines" type="checkbox" checked />
+          <span>智慧合併同一段落換行</span>
+        </label>
+        <label class="opt-check">
+          <input id="opt-detect-headings" type="checkbox" checked />
+          <span>自動偵測標題層級 (H1–H3)</span>
+        </label>
+        <label class="opt-check">
+          <input id="opt-page-breaks" type="checkbox" checked />
+          <span>保留原文件分頁符號</span>
+        </label>
+        <label class="opt-select-wrap">
+          <span style="flex-shrink:0;">Word 字體：</span>
+          <select id="opt-font" class="opt-select">
+            <option value="Microsoft JhengHei" selected>微軟正黑體 (Microsoft JhengHei)</option>
+            <option value="DFKai-SB">標楷體 (DFKai-SB)</option>
+            <option value="PMingLiU">新細明體 (PMingLiU)</option>
+            <option value="Noto Sans TC">思源黑體 (Noto Sans TC)</option>
+            <option value="Calibri">Calibri</option>
+            <option value="Times New Roman">Times New Roman</option>
+          </select>
+        </label>
+      </div>
+
+      <div class="actions-row">
+        <button id="btn-convert" type="button" disabled class="btn btn-primary">
+          <svg id="convert-icon" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m0 12.75h7.5m-7.5 3H12M10.5 2.25H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z" />
+          </svg>
+          <svg id="convert-spinner" class="spin hidden" fill="none" viewBox="0 0 24 24" aria-hidden="true">
+            <circle opacity="0.25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+            <path opacity="0.85" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path>
+          </svg>
+          <span id="btn-convert-label">開始轉換成 Word</span>
+        </button>
+
+        <button id="btn-download" type="button" class="btn btn-success hidden">
+          <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3" />
+          </svg>
+          <span>下載 Word 檔案 (.docx)</span>
+        </button>
+
+        <button id="btn-copy-word" type="button" class="btn btn-secondary hidden">
+          <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M15.666 3.888A2.25 2.25 0 0013.5 2.25h-3c-1.03 0-1.9.693-2.166 1.638m7.332 0c.055.194.084.4.084.612v0a.75.75 0 01-.75.75H9a.75.75 0 01-.75-.75v0c0-.212.03-.418.084-.612m7.332 0c.646.049 1.288.11 1.927.184 1.1.128 1.907 1.077 1.907 2.185V19.5a2.25 2.25 0 01-2.25 2.25H6.75A2.25 2.25 0 014.5 19.5V6.257c0-1.108.806-2.057 1.907-2.185a48.208 48.208 0 011.927-.184" />
+          </svg>
+          <span id="btn-copy-label">複製格式內容（貼到 Word）</span>
+        </button>
+
+        <span id="status-text" class="status-text"></span>
+      </div>
+
+      <div id="sandbox-notice" class="alert alert-info hidden">
+        <strong>預覽視窗下載說明：</strong>
+        目前的內嵌預覽視窗受瀏覽器安全沙盒限制，可能會攔截自動下載。若點擊下載沒反應，請改用 GitHub Pages 正式網址開啟，或直接點擊「複製格式內容」貼到 Word。
+      </div>
+
+      <div id="progress-wrap" class="progress-wrap hidden">
+        <div class="progress-track"><div id="progress-bar" class="progress-bar"></div></div>
+        <p id="progress-detail" class="progress-detail"></p>
+      </div>
+
+      <div id="alert-box" class="alert hidden"></div>
+    </section>
+
+    <section id="result-section" class="card result-card hidden">
+      <div class="result-header">
+        <div class="stats-row">
+          <span class="stats-title">轉換結果預覽</span>
+          <span id="stat-pages"></span>
+          <span id="stat-paragraphs"></span>
+          <span id="stat-chars"></span>
+        </div>
+        <div style="display:flex; align-items:center; gap:8px;">
+          <button id="btn-copy-secondary" type="button" class="btn btn-secondary btn-sm">複製貼到 Word</button>
+          <button id="btn-download-secondary" type="button" class="btn btn-primary btn-sm">
+            <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3" />
+            </svg>
+            <span>下載 .docx</span>
+          </button>
+        </div>
+      </div>
+      <div id="preview-container" class="preview-container"></div>
+    </section>
+
+    <footer class="footer">
+      <p>提示：本工具全程於您的瀏覽器本機運作，支援標準文字型 PDF（含中英文、標題層級、粗體與分頁）。點擊預覽區文字可直接編輯，下載將自動套用修改。若 PDF 為純圖片掃描檔（無內嵌文字層），建議先使用 OCR 工具辨識文字後再進行轉換。</p>
+    </footer>
+  </main>
+
+  <script>
+  (function () {
+    "use strict";
+
+    // =========================================================================
+    // 1. PURE-JS PDF PARSER & TEXT EXTRACTOR (FlateDecode, XRef, ObjStm, CMap)
+    // =========================================================================
+
+    const WIN_ANSI_EXTRA = {
+      0x80: 0x20AC, 0x82: 0x201A, 0x83: 0x0192, 0x84: 0x201E, 0x85: 0x2026,
+      0x86: 0x2020, 0x87: 0x2021, 0x88: 0x02C6, 0x89: 0x2030, 0x8A: 0x0160,
+      0x8B: 0x2039, 0x8C: 0x0152, 0x8E: 0x017D, 0x91: 0x2018, 0x92: 0x2019,
+      0x93: 0x201C, 0x94: 0x201D, 0x95: 0x2022, 0x96: 0x2013, 0x97: 0x2014,
+      0x98: 0x02DC, 0x99: 0x2122, 0x9A: 0x0161, 0x9B: 0x203A, 0x9C: 0x0153,
+      0x9E: 0x017E, 0x9F: 0x0178
+    };
+
+    const GLYPH_MAP = {
+      space: ' ', exclam: '!', quotedbl: '"', numbersign: '#', dollar: '$',
+      percent: '%', ampersand: '&', quotesingle: "'", parenleft: '(', parenright: ')',
+      asterisk: '*', plus: '+', comma: ',', hyphen: '-', period: '.', slash: '/',
+      zero: '0', one: '1', two: '2', three: '3', four: '4', five: '5', six: '6',
+      seven: '7', eight: '8', nine: '9', colon: ':', semicolon: ';', less: '<',
+      equal: '=', greater: '>', question: '?', at: '@', bracketleft: '[',
+      backslash: '\\', bracketright: ']', asciicircum: '^', underscore: '_',
+      grave: '`', braceleft: '{', bar: '|', braceright: '}', asciitilde: '~',
+      bullet: '\u2022', endash: '\u2013', emdash: '\u2014', ellipsis: '\u2026',
+      quoteleft: '\u2018', quoteright: '\u2019', quotedblleft: '\u201C',
+      quotedblright: '\u201D', trademark: '\u2122', copyright: '\u00A9',
+      registered: '\u00AE', degree: '\u00B0', plusminus: '\u00B1',
+      multiply: '\u00D7', divide: '\u00F7', Euro: '\u20AC', sterling: '\u00A3',
+      yen: '\u00A5', section: '\u00A7', fi: 'fi', fl: 'fl', ff: 'ff', ffi: 'ffi', ffl: 'ffl',
+      minus: '-', nonbreakingspace: ' ', nbspace: ' '
+    };
+
+    function bytesToLatin1(bytes, start = 0, end = bytes.length) {
+      let out = '';
+      const chunk = 0x8000;
+      for (let i = start; i < end; i += chunk) {
+        const sub = bytes.subarray(i, Math.min(i + chunk, end));
+        out += String.fromCharCode.apply(null, sub);
+      }
+      return out;
+    }
+
+    function latin1ToBytes(str) {
+      const out = new Uint8Array(str.length);
+      for (let i = 0; i < str.length; i++) out[i] = str.charCodeAt(i) & 0xFF;
+      return out;
+    }
+
+    function decodeWinAnsi(bytes) {
+      let s = '';
+      for (let i = 0; i < bytes.length; i++) {
+        const b = bytes[i];
+        s += String.fromCharCode(WIN_ANSI_EXTRA[b] !== undefined ? WIN_ANSI_EXTRA[b] : b);
+      }
+      return s;
+    }
+
+    function decodeHexToUTF16BE(hex) {
+      const clean = hex.replace(/\s+/g, '');
+      if (clean.length === 0) return '';
+      if (clean.length <= 2) {
+        return String.fromCharCode(parseInt(clean, 16));
+      }
+      let out = '';
+      const padded = clean.length % 4 === 0 ? clean : clean.padStart(Math.ceil(clean.length / 4) * 4, '0');
+      for (let i = 0; i < padded.length; i += 4) {
+        const cp = parseInt(padded.slice(i, i + 4), 16);
+        if (!Number.isNaN(cp) && cp !== 0) out += String.fromCharCode(cp);
+      }
+      return out;
+    }
+
+    async function inflateBytes(data) {
+      async function runStream(format, input) {
+        const ds = new DecompressionStream(format);
+        const writer = ds.writable.getWriter();
+        const writePromise = writer.write(input).then(() => writer.close()).catch(() => {});
+        const reader = ds.readable.getReader();
+        const chunks = [];
+        let total = 0;
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          chunks.push(value);
+          total += value.length;
+        }
+        await writePromise;
+        const result = new Uint8Array(total);
+        let offset = 0;
+        for (const c of chunks) {
+          result.set(c, offset);
+          offset += c.length;
+        }
+        return result;
+      }
+
+      try {
+        return await runStream('deflate', data);
+      } catch (_) {
+        try {
+          if (data.length > 2) {
+            return await runStream('deflate-raw', data.subarray(2));
+          }
+        } catch (__) {}
+        return await runStream('deflate-raw', data);
+      }
+    }
+
+    function decodeASCIIHex(data) {
+      const str = bytesToLatin1(data).replace(/[^0-9A-Fa-f]/g, '');
+      const len = Math.ceil(str.length / 2);
+      const out = new Uint8Array(len);
+      for (let i = 0; i < len; i++) {
+        const pair = str.slice(i * 2, i * 2 + 2).padEnd(2, '0');
+        out[i] = parseInt(pair, 16);
+      }
+      return out;
+    }
+
+    function decodeASCII85(data) {
+      const str = bytesToLatin1(data);
+      const out = [];
+      let tuple = 0;
+      let count = 0;
+      for (let i = 0; i < str.length; i++) {
+        const ch = str[i];
+        if (ch === '~' && str[i + 1] === '>') break;
+        if (/\s/.test(ch)) continue;
+        if (ch === 'z' && count === 0) {
+          out.push(0, 0, 0, 0);
+          continue;
+        }
+        const code = ch.charCodeAt(0) - 33;
+        if (code < 0 || code > 84) continue;
+        tuple = tuple * 85 + code;
+        count++;
+        if (count === 5) {
+          out.push((tuple >>> 24) & 0xFF, (tuple >>> 16) & 0xFF, (tuple >>> 8) & 0xFF, tuple & 0xFF);
+          tuple = 0;
+          count = 0;
+        }
+      }
+      if (count > 1) {
+        for (let i = count; i < 5; i++) tuple = tuple * 85 + 84;
+        const bytes = [(tuple >>> 24) & 0xFF, (tuple >>> 16) & 0xFF, (tuple >>> 8) & 0xFF, tuple & 0xFF];
+        for (let i = 0; i < count - 1; i++) out.push(bytes[i]);
+      }
+      return new Uint8Array(out);
+    }
+
+    function applyPredictor(data, parms) {
+      if (!parms || typeof parms !== 'object') return data;
+      const predictor = Number(parms.Predictor || 1);
+      if (predictor <= 1) return data;
+      const columns = Number(parms.Columns || 1);
+      const colors = Number(parms.Colors || 1);
+      const bpc = Number(parms.BitsPerComponent || 8);
+      const bpp = Math.max(1, Math.ceil((colors * bpc) / 8));
+      const rowBytes = Math.ceil((columns * colors * bpc) / 8);
+
+      if (predictor >= 10 && predictor <= 15) {
+        const stride = rowBytes + 1;
+        const rows = Math.floor(data.length / stride);
+        const out = new Uint8Array(rows * rowBytes);
+        let prevRow = new Uint8Array(rowBytes);
+        for (let r = 0; r < rows; r++) {
+          const filter = data[r * stride];
+          const cur = new Uint8Array(rowBytes);
+          for (let i = 0; i < rowBytes; i++) {
+            const raw = data[r * stride + 1 + i];
+            const left = i >= bpp ? cur[i - bpp] : 0;
+            const up = prevRow[i];
+            const upLeft = i >= bpp ? prevRow[i - bpp] : 0;
+            let val = raw;
+            if (filter === 1) val = (raw + left) & 0xFF;
+            else if (filter === 2) val = (raw + up) & 0xFF;
+            else if (filter === 3) val = (raw + ((left + up) >> 1)) & 0xFF;
+            else if (filter === 4) {
+              const p = left + up - upLeft;
+              const pa = Math.abs(p - left);
+              const pb = Math.abs(p - up);
+              const pc = Math.abs(p - upLeft);
+              const pr = (pa <= pb && pa <= pc) ? left : (pb <= pc ? up : upLeft);
+              val = (raw + pr) & 0xFF;
+            }
+            cur[i] = val;
+          }
+          out.set(cur, r * rowBytes);
+          prevRow = cur;
+        }
+        return out;
+      }
+      if (predictor === 2 && bpc === 8) {
+        const rows = Math.floor(data.length / rowBytes);
+        const out = new Uint8Array(data.length);
+        for (let r = 0; r < rows; r++) {
+          const base = r * rowBytes;
+          for (let i = 0; i < rowBytes; i++) {
+            out[base + i] = i < bpp ? data[base + i] : (data[base + i] + out[base + i - bpp]) & 0xFF;
+          }
+        }
+        return out;
+      }
+      return data;
+    }
+
+    // PDF Object Parser operating on raw Uint8Array
+    class PDFReader {
+      constructor(bytes, pos = 0) {
+        this.bytes = bytes;
+        this.pos = pos;
+        this.len = bytes.length;
+      }
+
+      isWhitespace(b) {
+        return b === 0x00 || b === 0x09 || b === 0x0A || b === 0x0C || b === 0x0D || b === 0x20;
+      }
+
+      isDelimiter(b) {
+        return b === 0x28 || b === 0x29 || b === 0x3C || b === 0x3E ||
+               b === 0x5B || b === 0x5D || b === 0x7B || b === 0x7D ||
+               b === 0x2F || b === 0x25;
+      }
+
+      skipWS() {
+        while (this.pos < this.len) {
+          const b = this.bytes[this.pos];
+          if (this.isWhitespace(b)) {
+            this.pos++;
+          } else if (b === 0x25) { // % comment
+            while (this.pos < this.len && this.bytes[this.pos] !== 0x0A && this.bytes[this.pos] !== 0x0D) {
+              this.pos++;
+            }
+          } else {
+            break;
+          }
+        }
+      }
+
+      readName() {
+        this.pos++; // skip '/'
+        let name = '';
+        while (this.pos < this.len) {
+          const b = this.bytes[this.pos];
+          if (this.isWhitespace(b) || this.isDelimiter(b)) break;
+          if (b === 0x23 && this.pos + 2 < this.len) { // #XX hex escape
+            const hex = String.fromCharCode(this.bytes[this.pos + 1], this.bytes[this.pos + 2]);
+            if (/^[0-9A-Fa-f]{2}$/.test(hex)) {
+              name += String.fromCharCode(parseInt(hex, 16));
+              this.pos += 3;
+              continue;
+            }
+          }
+          name += String.fromCharCode(b);
+          this.pos++;
+        }
+        return name;
+      }
+
+      readLiteralString() {
+        this.pos++; // skip '('
+        const out = [];
+        let depth = 1;
+        while (this.pos < this.len && depth > 0) {
+          const b = this.bytes[this.pos++];
+          if (b === 0x5C) { // '\'
+            if (this.pos >= this.len) break;
+            const n = this.bytes[this.pos++];
+            if (n === 0x6E) out.push(0x0A); // \n
+            else if (n === 0x72) out.push(0x0D); // \r
+            else if (n === 0x74) out.push(0x09); // \t
+            else if (n === 0x62) out.push(0x08); // \b
+            else if (n === 0x66) out.push(0x0C); // \f
+            else if (n === 0x0D) {
+              if (this.bytes[this.pos] === 0x0A) this.pos++;
+            } else if (n === 0x0A) {
+              // line continuation
+            } else if (n >= 0x30 && n <= 0x37) {
+              let oct = String.fromCharCode(n);
+              for (let k = 0; k < 2 && this.pos < this.len; k++) {
+                const d = this.bytes[this.pos];
+                if (d >= 0x30 && d <= 0x37) {
+                  oct += String.fromCharCode(d);
+                  this.pos++;
+                } else break;
+              }
+              out.push(parseInt(oct, 8) & 0xFF);
+            } else {
+              out.push(n);
+            }
+          } else if (b === 0x28) {
+            depth++;
+            out.push(b);
+          } else if (b === 0x29) {
+            depth--;
+            if (depth > 0) out.push(b);
+          } else {
+            out.push(b);
+          }
+        }
+        return { __pdfString: true, bytes: new Uint8Array(out) };
+      }
+
+      readHexString() {
+        this.pos++; // skip '<'
+        let hex = '';
+        while (this.pos < this.len) {
+          const b = this.bytes[this.pos++];
+          if (b === 0x3E) break; // '>'
+          if (!this.isWhitespace(b)) hex += String.fromCharCode(b);
+        }
+        if (hex.length % 2 === 1) hex += '0';
+        const out = new Uint8Array(hex.length / 2);
+        for (let i = 0; i < out.length; i++) {
+          out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+        }
+        return { __pdfString: true, bytes: out };
+      }
+
+      readDict() {
+        this.pos += 2; // skip '<<'
+        const dict = {};
+        while (this.pos < this.len) {
+          this.skipWS();
+          if (this.pos + 1 < this.len && this.bytes[this.pos] === 0x3E && this.bytes[this.pos + 1] === 0x3E) {
+            this.pos += 2;
+            break;
+          }
+          if (this.bytes[this.pos] !== 0x2F) {
+            // recover from malformed dict
+            this.pos++;
+            continue;
+          }
+          const key = this.readName();
+          const val = this.readObject();
+          dict[key] = val;
+        }
+        return dict;
+      }
+
+      readArray() {
+        this.pos++; // skip '['
+        const arr = [];
+        while (this.pos < this.len) {
+          this.skipWS();
+          if (this.pos >= this.len || this.bytes[this.pos] === 0x5D) {
+            this.pos++;
+            break;
+          }
+          const val = this.readObject();
+          if (val !== undefined) arr.push(val);
+        }
+        return arr;
+      }
+
+      readWord() {
+        let w = '';
+        while (this.pos < this.len) {
+          const b = this.bytes[this.pos];
+          if (this.isWhitespace(b) || this.isDelimiter(b)) break;
+          w += String.fromCharCode(b);
+          this.pos++;
+        }
+        return w;
+      }
+
+      readObject() {
+        this.skipWS();
+        if (this.pos >= this.len) return undefined;
+        const b = this.bytes[this.pos];
+
+        if (b === 0x2F) return this.readName();
+        if (b === 0x28) return this.readLiteralString();
+        if (b === 0x5B) return this.readArray();
+        if (b === 0x3C) {
+          if (this.pos + 1 < this.len && this.bytes[this.pos + 1] === 0x3C) {
+            return this.readDict();
+          }
+          return this.readHexString();
+        }
+        if (b === 0x3E && this.pos + 1 < this.len && this.bytes[this.pos + 1] === 0x3E) {
+          return undefined;
+        }
+
+        const startPos = this.pos;
+        const word = this.readWord();
+        if (!word) {
+          this.pos++;
+          return undefined;
+        }
+        if (word === 'true') return true;
+        if (word === 'false') return false;
+        if (word === 'null') return null;
+
+        if (/^[+-]?(\d+\.?\d*|\.\d+)$/.test(word)) {
+          const num = Number(word);
+          // Check if indirect reference: N G R
+          if (Number.isInteger(num) && num >= 0) {
+            const saved = this.pos;
+            this.skipWS();
+            const genWord = this.readWord();
+            if (/^\d+$/.test(genWord)) {
+              this.skipWS();
+              const rWord = this.readWord();
+              if (rWord === 'R') {
+                return { __pdfRef: true, num, gen: Number(genWord) };
+              }
+            }
+            this.pos = saved;
+          }
+          return num;
+        }
+        return { __pdfKeyword: word, pos: startPos };
+      }
+    }
+
+    class PDFDocument {
+      constructor(bytes) {
+        this.bytes = bytes;
+        this.xref = new Map(); // objNum -> { type: 1|2, offset, objStmNum, index }
+        this.objCache = new Map();
+        this.objStmCache = new Map();
+        this.trailer = {};
+        this.scannedFallback = false;
+      }
+
+      async init() {
+        const startXref = this.findStartXref();
+        if (startXref >= 0) {
+          await this.parseXrefAt(startXref, new Set());
+        }
+        if (!this.trailer.Root || this.xref.size === 0) {
+          this.scanAllObjectsFallback();
+        }
+      }
+
+      findStartXref() {
+        const tailLen = Math.min(this.bytes.length, 4096);
+        const tail = bytesToLatin1(this.bytes, this.bytes.length - tailLen);
+        const idx = tail.lastIndexOf('startxref');
+        if (idx === -1) return -1;
+        const m = tail.slice(idx).match(/startxref\s+(\d+)/);
+        return m ? parseInt(m[1], 10) : -1;
+      }
+
+      async parseXrefAt(offset, visited) {
+        if (offset < 0 || offset >= this.bytes.length || visited.has(offset)) return;
+        visited.add(offset);
+
+        const reader = new PDFReader(this.bytes, offset);
+        reader.skipWS();
+        const peek = bytesToLatin1(this.bytes, reader.pos, Math.min(reader.pos + 16, this.bytes.length));
+
+        if (peek.startsWith('xref')) {
+          reader.pos += 4;
+          while (reader.pos < this.bytes.length) {
+            reader.skipWS();
+            const w = reader.readWord();
+            if (w === 'trailer') {
+              const tDict = reader.readObject();
+              if (tDict && typeof tDict === 'object') {
+                for (const k of Object.keys(tDict)) {
+                  if (this.trailer[k] === undefined) this.trailer[k] = tDict[k];
+                }
+                if (typeof tDict.XRefStm === 'number') {
+                  await this.parseXrefAt(tDict.XRefStm, visited);
+                }
+                if (typeof tDict.Prev === 'number') {
+                  await this.parseXrefAt(tDict.Prev, visited);
+                }
+              }
+              break;
+            }
+            const firstObj = parseInt(w, 10);
+            reader.skipWS();
+            const count = parseInt(reader.readWord(), 10);
+            if (Number.isNaN(firstObj) || Number.isNaN(count)) break;
+            for (let i = 0; i < count; i++) {
+              reader.skipWS();
+              const offStr = reader.readWord();
+              reader.skipWS();
+              const genStr = reader.readWord();
+              reader.skipWS();
+              const flag = reader.readWord();
+              const objNum = firstObj + i;
+              if (flag === 'n' && !this.xref.has(objNum)) {
+                this.xref.set(objNum, { type: 1, offset: parseInt(offStr, 10), gen: parseInt(genStr, 10) });
+              }
+            }
+          }
+        } else {
+          // Cross-Reference Stream (PDF 1.5+)
+          const obj = await this.readIndirectObjectAt(offset);
+          if (obj && obj.__pdfStream && obj.dict && obj.dict.Type === 'XRef') {
+            const d = obj.dict;
+            for (const k of Object.keys(d)) {
+              if (this.trailer[k] === undefined) this.trailer[k] = d[k];
+            }
+            const data = await this.decodeStream(obj);
+            const W = d.W || [1, 2, 1];
+            const size = Number(d.Size || 0);
+            const index = Array.isArray(d.Index) ? d.Index : [0, size];
+            const entrySize = W[0] + W[1] + W[2];
+            let p = 0;
+
+            const readUint = (len) => {
+              let v = 0;
+              for (let i = 0; i < len; i++) v = (v * 256) + (data[p++] || 0);
+              return v;
+            };
+
+            for (let idx = 0; idx < index.length; idx += 2) {
+              const startObj = Number(index[idx]);
+              const count = Number(index[idx + 1]);
+              for (let i = 0; i < count && p + entrySize <= data.length; i++) {
+                const type = W[0] === 0 ? 1 : readUint(W[0]);
+                const f2 = readUint(W[1]);
+                const f3 = readUint(W[2]);
+                const objNum = startObj + i;
+                if (!this.xref.has(objNum)) {
+                  if (type === 1) {
+                    this.xref.set(objNum, { type: 1, offset: f2, gen: f3 });
+                  } else if (type === 2) {
+                    this.xref.set(objNum, { type: 2, objStmNum: f2, index: f3 });
+                  }
+                }
+              }
+            }
+            if (typeof d.Prev === 'number') {
+              await this.parseXrefAt(d.Prev, visited);
+            }
+          }
+        }
+      }
+
+      scanAllObjectsFallback() {
+        if (this.scannedFallback) return;
+        this.scannedFallback = true;
+        const text = bytesToLatin1(this.bytes);
+        const re = /(?:^|[\r\n])(\d+)\s+(\d+)\s+obj\b/g;
+        let m;
+        while ((m = re.exec(text)) !== null) {
+          const objNum = parseInt(m[1], 10);
+          const off = m.index + (m[0][0] === '\r' || m[0][0] === '\n' ? 1 : 0);
+          if (!this.xref.has(objNum)) {
+            this.xref.set(objNum, { type: 1, offset: off, gen: parseInt(m[2], 10) });
+          }
+        }
+        if (!this.trailer.Root) {
+          const rootMatch = text.match(/\/Root\s+(\d+)\s+(\d+)\s+R/);
+          if (rootMatch) {
+            this.trailer.Root = { __pdfRef: true, num: parseInt(rootMatch[1], 10), gen: parseInt(rootMatch[2], 10) };
+          }
+        }
+      }
+
+      async readIndirectObjectAt(offset) {
+        const reader = new PDFReader(this.bytes, offset);
+        reader.skipWS();
+        const num = reader.readWord();
+        reader.skipWS();
+        const gen = reader.readWord();
+        reader.skipWS();
+        const kw = reader.readWord();
+        if (kw !== 'obj') return null;
+
+        const val = reader.readObject();
+        reader.skipWS();
+        const nextPos = reader.pos;
+        const nextKw = reader.readWord();
+        if (nextKw === 'stream' && val && typeof val === 'object') {
+          let streamStart = reader.pos;
+          if (this.bytes[streamStart] === 0x0D && this.bytes[streamStart + 1] === 0x0A) streamStart += 2;
+          else if (this.bytes[streamStart] === 0x0A || this.bytes[streamStart] === 0x0D) streamStart += 1;
+
+          let streamLen = -1;
+          if (typeof val.Length === 'number') {
+            streamLen = val.Length;
+          } else if (val.Length && val.Length.__pdfRef) {
+            const resolvedLen = await this.resolve(val.Length);
+            if (typeof resolvedLen === 'number') streamLen = resolvedLen;
+          }
+
+          let streamEnd = -1;
+          if (streamLen >= 0 && streamStart + streamLen <= this.bytes.length) {
+            streamEnd = streamStart + streamLen;
+          } else {
+            // Find 'endstream'
+            const needle = [0x65, 0x6E, 0x64, 0x73, 0x74, 0x72, 0x65, 0x61, 0x6D];
+            for (let i = streamStart; i < this.bytes.length - needle.length; i++) {
+              let ok = true;
+              for (let j = 0; j < needle.length; j++) {
+                if (this.bytes[i + j] !== needle[j]) { ok = false; break; }
+              }
+              if (ok) {
+                streamEnd = i;
+                while (streamEnd > streamStart && (this.bytes[streamEnd - 1] === 0x0A || this.bytes[streamEnd - 1] === 0x0D)) {
+                  streamEnd--;
+                }
+                break;
+              }
+            }
+          }
+          if (streamEnd < streamStart) streamEnd = streamStart;
+          return {
+            __pdfStream: true,
+            dict: val,
+            raw: this.bytes.subarray(streamStart, streamEnd),
+            objNum: parseInt(num, 10)
+          };
+        }
+        reader.pos = nextPos;
+        return val;
+      }
+
+      async getObject(objNum) {
+        if (this.objCache.has(objNum)) return this.objCache.get(objNum);
+        let entry = this.xref.get(objNum);
+        if (!entry && !this.scannedFallback) {
+          this.scanAllObjectsFallback();
+          entry = this.xref.get(objNum);
+        }
+        if (!entry) return null;
+
+        let result = null;
+        if (entry.type === 1) {
+          result = await this.readIndirectObjectAt(entry.offset);
+        } else if (entry.type === 2) {
+          result = await this.getObjectFromObjStm(entry.objStmNum, objNum);
+        }
+        this.objCache.set(objNum, result);
+        return result;
+      }
+
+      async getObjectFromObjStm(stmNum, targetObjNum) {
+        let stmMap = this.objStmCache.get(stmNum);
+        if (!stmMap) {
+          stmMap = new Map();
+          const stmObj = await this.getObject(stmNum);
+          if (stmObj && stmObj.__pdfStream && stmObj.dict) {
+            const decoded = await this.decodeStream(stmObj);
+            const n = Number(stmObj.dict.N || 0);
+            const first = Number(stmObj.dict.First || 0);
+            const headerReader = new PDFReader(decoded, 0);
+            const pairs = [];
+            for (let i = 0; i < n; i++) {
+              headerReader.skipWS();
+              const oNum = parseInt(headerReader.readWord(), 10);
+              headerReader.skipWS();
+              const oOff = parseInt(headerReader.readWord(), 10);
+              if (!Number.isNaN(oNum) && !Number.isNaN(oOff)) {
+                pairs.push([oNum, first + oOff]);
+              }
+            }
+            for (const [oNum, pos] of pairs) {
+              const r = new PDFReader(decoded, pos);
+              stmMap.set(oNum, r.readObject());
+            }
+          }
+          this.objStmCache.set(stmNum, stmMap);
+        }
+        return stmMap.get(targetObjNum) ?? null;
+      }
+
+      async resolve(val) {
+        let cur = val;
+        let guard = 0;
+        while (cur && cur.__pdfRef && guard < 12) {
+          cur = await this.getObject(cur.num);
+          guard++;
+        }
+        return cur;
+      }
+
+      async decodeStream(streamObj) {
+        if (!streamObj || !streamObj.__pdfStream) return new Uint8Array(0);
+        if (streamObj._decoded) return streamObj._decoded;
+        let data = streamObj.raw;
+        const filterVal = await this.resolve(streamObj.dict.Filter);
+        const parmsVal = await this.resolve(streamObj.dict.DecodeParms);
+        const filters = Array.isArray(filterVal) ? filterVal : (filterVal ? [filterVal] : []);
+        const parmsList = Array.isArray(parmsVal) ? parmsVal : [parmsVal];
+
+        for (let i = 0; i < filters.length; i++) {
+          const f = filters[i];
+          const p = await this.resolve(parmsList[i]);
+          if (f === 'FlateDecode' || f === 'Fl') {
+            data = await inflateBytes(data);
+            if (p) data = applyPredictor(data, p);
+          } else if (f === 'ASCIIHexDecode' || f === 'AHx') {
+            data = decodeASCIIHex(data);
+          } else if (f === 'ASCII85Decode' || f === 'A85') {
+            data = decodeASCII85(data);
+          }
+        }
+        streamObj._decoded = data;
+        return data;
+      }
+
+      async getPages() {
+        const root = await this.resolve(this.trailer.Root);
+        if (!root || !root.Pages) {
+          throw new Error('無法讀取 PDF 目錄結構（檔案可能已加密或損毀）');
+        }
+        if (this.trailer.Encrypt) {
+          throw new Error('此 PDF 檔案已加密或受密碼保護，目前不支援直接轉換加密的 PDF');
+        }
+        const pages = [];
+        const walk = async (nodeRef, inheritedResources) => {
+          const node = await this.resolve(nodeRef);
+          if (!node || typeof node !== 'object') return;
+          const res = node.Resources ? await this.resolve(node.Resources) : inheritedResources;
+          if (node.Type === 'Page') {
+            pages.push({ pageDict: node, resources: res || {} });
+          } else if (Array.isArray(node.Kids)) {
+            for (const kid of node.Kids) {
+              await walk(kid, res);
+            }
+          }
+        };
+        await walk(root.Pages, {});
+        return pages;
+      }
+    }
+
+    // Parse ToUnicode CMap stream
+    function parseCMap(text) {
+      const map = new Map(); // hexKey (uppercase) -> string
+      const codeLengths = new Set();
+
+      // codespacerange
+      const csBlocks = text.match(/begincodespacerange[\s\S]*?endcodespacerange/g) || [];
+      for (const blk of csBlocks) {
+        const pairs = blk.match(/<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>/g) || [];
+        for (const p of pairs) {
+          const m = p.match(/<([0-9A-Fa-f]+)>/);
+          if (m) codeLengths.add(Math.ceil(m[1].length / 2));
+        }
+      }
+
+      // bfchar
+      const bfCharBlocks = text.match(/beginbfchar[\s\S]*?endbfchar/g) || [];
+      for (const blk of bfCharBlocks) {
+        const re = /<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>/g;
+        let m;
+        while ((m = re.exec(blk)) !== null) {
+          const src = m[1].toUpperCase();
+          codeLengths.add(Math.ceil(src.length / 2));
+          map.set(src, decodeHexToUTF16BE(m[2]));
+        }
+      }
+
+      // bfrange
+      const bfRangeBlocks = text.match(/beginbfrange[\s\S]*?endbfrange/g) || [];
+      for (const blk of bfRangeBlocks) {
+        // Format 1: <start> <end> <dstStart>
+        const re1 = /<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>/g;
+        let m;
+        while ((m = re1.exec(blk)) !== null) {
+          const hexLen = m[1].length;
+          codeLengths.add(Math.ceil(hexLen / 2));
+          const start = parseInt(m[1], 16);
+          const end = parseInt(m[2], 16);
+          const dstHex = m[3];
+          const count = Math.min(end - start + 1, 65536);
+          if (dstHex.length <= 4) {
+            const dstBase = parseInt(dstHex, 16);
+            for (let i = 0; i < count; i++) {
+              const k = (start + i).toString(16).toUpperCase().padStart(hexLen, '0');
+              map.set(k, String.fromCharCode(dstBase + i));
+            }
+          } else {
+            const prefix = dstHex.slice(0, -4);
+            const lastBase = parseInt(dstHex.slice(-4), 16);
+            for (let i = 0; i < count; i++) {
+              const k = (start + i).toString(16).toUpperCase().padStart(hexLen, '0');
+              const combined = prefix + (lastBase + i).toString(16).padStart(4, '0');
+              map.set(k, decodeHexToUTF16BE(combined));
+            }
+          }
+        }
+        // Format 2: <start> <end> [<dst1> <dst2> ...]
+        const re2 = /<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>\s*\[([\s\S]*?)\]/g;
+        while ((m = re2.exec(blk)) !== null) {
+          const hexLen = m[1].length;
+          codeLengths.add(Math.ceil(hexLen / 2));
+          const start = parseInt(m[1], 16);
+          const items = m[3].match(/<([0-9A-Fa-f]+)>/g) || [];
+          for (let i = 0; i < items.length; i++) {
+            const k = (start + i).toString(16).toUpperCase().padStart(hexLen, '0');
+            const dst = items[i].slice(1, -1);
+            map.set(k, decodeHexToUTF16BE(dst));
+          }
+        }
+      }
+
+      const lengths = Array.from(codeLengths).sort((a, b) => b - a);
+      return { map, lengths: lengths.length ? lengths : [2, 1] };
+    }
+
+    async function loadFontsForResources(pdf, resources) {
+      const fonts = {};
+      if (!resources || !resources.Font) return fonts;
+      const fontDict = await pdf.resolve(resources.Font);
+      if (!fontDict || typeof fontDict !== 'object') return fonts;
+
+      for (const [fontKey, fontRef] of Object.entries(fontDict)) {
+        const fObj = await pdf.resolve(fontRef);
+        if (!fObj || typeof fObj !== 'object') continue;
+        const baseFont = String(fObj.BaseFont || '');
+        const subtype = String(fObj.Subtype || '');
+        const isBold = /bold|black|heavy|demi|semibold|medium/i.test(baseFont);
+        const isItalic = /italic|oblique/i.test(baseFont);
+
+        let cmap = null;
+        if (fObj.ToUnicode) {
+          const tuStream = await pdf.resolve(fObj.ToUnicode);
+          if (tuStream && tuStream.__pdfStream) {
+            const decoded = await pdf.decodeStream(tuStream);
+            cmap = parseCMap(bytesToLatin1(decoded));
+          }
+        }
+
+        let differences = null;
+        const enc = await pdf.resolve(fObj.Encoding);
+        let isIdentity = enc === 'Identity-H' || enc === 'Identity-V' || subtype === 'Type0';
+        if (enc && typeof enc === 'object' && Array.isArray(enc.Differences)) {
+          differences = new Map();
+          let code = 0;
+          for (const item of enc.Differences) {
+            if (typeof item === 'number') {
+              code = item;
+            } else if (typeof item === 'string') {
+              const ch = GLYPH_MAP[item] || (item.length === 1 ? item : (
+                /^uni([0-9A-Fa-f]{4})$/.test(item) ? String.fromCharCode(parseInt(item.slice(3), 16)) : null
+              ));
+              if (ch) differences.set(code, ch);
+              code++;
+            }
+          }
+        }
+
+        fonts[fontKey] = { baseFont, subtype, isBold, isItalic, cmap, differences, isIdentity };
+      }
+      return fonts;
+    }
+
+    function decodePDFTextBytes(bytes, font) {
+      if (!bytes || bytes.length === 0) return '';
+
+      // UTF-16BE BOM
+      if (bytes.length >= 2 && bytes[0] === 0xFE && bytes[1] === 0xFF) {
+        let out = '';
+        for (let i = 2; i + 1 < bytes.length; i += 2) {
+          out += String.fromCharCode((bytes[i] << 8) | bytes[i + 1]);
+        }
+        return out;
+      }
+
+      if (font && font.cmap && font.cmap.map.size > 0) {
+        const { map, lengths } = font.cmap;
+        let out = '';
+        let i = 0;
+        while (i < bytes.length) {
+          let matched = false;
+          for (const byteLen of lengths) {
+            if (i + byteLen <= bytes.length) {
+              let hex = '';
+              for (let k = 0; k < byteLen; k++) {
+                hex += bytes[i + k].toString(16).toUpperCase().padStart(2, '0');
+              }
+              if (map.has(hex)) {
+                out += map.get(hex);
+                i += byteLen;
+                matched = true;
+                break;
+              }
+            }
+          }
+          if (!matched) {
+            const b = bytes[i++];
+            if (b >= 0x20 && b <= 0x7E) out += String.fromCharCode(b);
+          }
+        }
+        return out;
+      }
+
+      if (font && font.differences) {
+        let out = '';
+        for (let i = 0; i < bytes.length; i++) {
+          const b = bytes[i];
+          if (font.differences.has(b)) out += font.differences.get(b);
+          else out += String.fromCharCode(WIN_ANSI_EXTRA[b] !== undefined ? WIN_ANSI_EXTRA[b] : b);
+        }
+        return out;
+      }
+
+      return decodeWinAnsi(bytes);
+    }
+
+    function multiplyMatrix(m1, m2) {
+      return [
+        m1[0] * m2[0] + m1[1] * m2[2],
+        m1[0] * m2[1] + m1[1] * m2[3],
+        m1[2] * m2[0] + m1[3] * m2[2],
+        m1[2] * m2[1] + m1[3] * m2[3],
+        m1[4] * m2[0] + m1[5] * m2[2] + m2[4],
+        m1[4] * m2[1] + m1[5] * m2[3] + m2[5]
+      ];
+    }
+
+    // Content stream interpreter
+    async function extractRunsFromStream(pdf, streamBytes, resources, parentCtm = [1, 0, 0, 1, 0, 0], depth = 0) {
+      if (depth > 5) return [];
+      const fonts = await loadFontsForResources(pdf, resources);
+      const xObjects = resources && resources.XObject ? await pdf.resolve(resources.XObject) : null;
+
+      const reader = new PDFReader(streamBytes, 0);
+      const operands = [];
+      const runs = [];
+
+      const stateStack = [];
+      let ctm = parentCtm.slice();
+      let tm = [1, 0, 0, 1, 0, 0];
+      let tlm = [1, 0, 0, 1, 0, 0];
+      let curFont = null;
+      let fontSize = 12;
+      let leading = 0;
+      let hScale = 1;
+      let inText = false;
+
+      const emitText = (text) => {
+        if (!text) return;
+        const m = multiplyMatrix(tm, ctm);
+        const effSize = Math.max(4, Math.hypot(m[0], m[1]) * fontSize || fontSize);
+        runs.push({
+          text,
+          x: m[4],
+          y: m[5],
+          fontSize: effSize,
+          isBold: Boolean(curFont && curFont.isBold),
+          isItalic: Boolean(curFont && curFont.isItalic)
+        });
+        // Advance approximate text matrix X so subsequent Tj on same line has accurate X
+        let advance = 0;
+        for (let i = 0; i < text.length; i++) {
+          const cp = text.charCodeAt(i);
+          const isWide = cp > 0x2E7F;
+          advance += (isWide ? 1.0 : 0.52) * fontSize * hScale;
+        }
+        tm = multiplyMatrix([1, 0, 0, 1, advance, 0], tm);
+      };
+
+      while (reader.pos < reader.len) {
+        reader.skipWS();
+        if (reader.pos >= reader.len) break;
+        const tok = reader.readObject();
+        if (tok === undefined) continue;
+
+        if (tok && tok.__pdfKeyword) {
+          const op = tok.__pdfKeyword;
+          switch (op) {
+            case 'q':
+              stateStack.push({ ctm: ctm.slice(), fontSize, leading, hScale, curFont });
+              break;
+            case 'Q':
+              if (stateStack.length) {
+                const s = stateStack.pop();
+                ctm = s.ctm;
+                fontSize = s.fontSize;
+                leading = s.leading;
+                hScale = s.hScale;
+                curFont = s.curFont;
+              }
+              break;
+            case 'cm':
+              if (operands.length >= 6) {
+                const m = operands.slice(-6).map(Number);
+                ctm = multiplyMatrix(m, ctm);
+              }
+              break;
+            case 'BT':
+              inText = true;
+              tm = [1, 0, 0, 1, 0, 0];
+              tlm = [1, 0, 0, 1, 0, 0];
+              break;
+            case 'ET':
+              inText = false;
+              break;
+            case 'Tf':
+              if (operands.length >= 2) {
+                const sz = Number(operands[operands.length - 1]);
+                const fName = operands[operands.length - 2];
+                if (!Number.isNaN(sz) && sz > 0) fontSize = sz;
+                if (typeof fName === 'string') curFont = fonts[fName] || null;
+              }
+              break;
+            case 'TL':
+              if (operands.length >= 1) leading = Number(operands[operands.length - 1]) || 0;
+              break;
+            case 'Tz':
+              if (operands.length >= 1) hScale = (Number(operands[operands.length - 1]) || 100) / 100;
+              break;
+            case 'Td':
+              if (operands.length >= 2) {
+                const tx = Number(operands[operands.length - 2]) || 0;
+                const ty = Number(operands[operands.length - 1]) || 0;
+                tlm = multiplyMatrix([1, 0, 0, 1, tx, ty], tlm);
+                tm = tlm.slice();
+              }
+              break;
+            case 'TD':
+              if (operands.length >= 2) {
+                const tx = Number(operands[operands.length - 2]) || 0;
+                const ty = Number(operands[operands.length - 1]) || 0;
+                leading = -ty;
+                tlm = multiplyMatrix([1, 0, 0, 1, tx, ty], tlm);
+                tm = tlm.slice();
+              }
+              break;
+            case 'Tm':
+              if (operands.length >= 6) {
+                const m = operands.slice(-6).map(Number);
+                tm = m.slice();
+                tlm = m.slice();
+              }
+              break;
+            case 'T*':
+              tlm = multiplyMatrix([1, 0, 0, 1, 0, -leading], tlm);
+              tm = tlm.slice();
+              break;
+            case 'Tj':
+              if (inText && operands.length >= 1) {
+                const sObj = operands[operands.length - 1];
+                if (sObj && sObj.__pdfString) {
+                  emitText(decodePDFTextBytes(sObj.bytes, curFont));
+                }
+              }
+              break;
+            case "'":
+              if (inText && operands.length >= 1) {
+                tlm = multiplyMatrix([1, 0, 0, 1, 0, -leading], tlm);
+                tm = tlm.slice();
+                const sObj = operands[operands.length - 1];
+                if (sObj && sObj.__pdfString) {
+                  emitText(decodePDFTextBytes(sObj.bytes, curFont));
+                }
+              }
+              break;
+            case '"':
+              if (inText && operands.length >= 3) {
+                tlm = multiplyMatrix([1, 0, 0, 1, 0, -leading], tlm);
+                tm = tlm.slice();
+                const sObj = operands[operands.length - 1];
+                if (sObj && sObj.__pdfString) {
+                  emitText(decodePDFTextBytes(sObj.bytes, curFont));
+                }
+              }
+              break;
+            case 'TJ':
+              if (inText && operands.length >= 1) {
+                const arr = operands[operands.length - 1];
+                if (Array.isArray(arr)) {
+                  let combined = '';
+                  for (const item of arr) {
+                    if (item && item.__pdfString) {
+                      combined += decodePDFTextBytes(item.bytes, curFont);
+                    } else if (typeof item === 'number' && item < -160) {
+                      if (combined && !combined.endsWith(' ')) {
+                        const lastCp = combined.charCodeAt(combined.length - 1);
+                        if (lastCp < 0x2E80) combined += ' ';
+                      }
+                    }
+                  }
+                  if (combined) emitText(combined);
+                }
+              }
+              break;
+            case 'Do':
+              if (operands.length >= 1 && xObjects) {
+                const xName = operands[operands.length - 1];
+                if (typeof xName === 'string' && xObjects[xName]) {
+                  const xObj = await pdf.resolve(xObjects[xName]);
+                  if (xObj && xObj.__pdfStream && xObj.dict && xObj.dict.Subtype === 'Form') {
+                    const formData = await pdf.decodeStream(xObj);
+                    const formRes = xObj.dict.Resources ? await pdf.resolve(xObj.dict.Resources) : resources;
+                    const formMatrix = Array.isArray(xObj.dict.Matrix) ? xObj.dict.Matrix.map(Number) : [1, 0, 0, 1, 0, 0];
+                    const subRuns = await extractRunsFromStream(pdf, formData, formRes, multiplyMatrix(formMatrix, ctm), depth + 1);
+                    for (const r of subRuns) runs.push(r);
+                  }
+                }
+              }
+              break;
+            case 'BI':
+              // Skip inline image data until EI
+              while (reader.pos + 2 < reader.len) {
+                if (reader.bytes[reader.pos] === 0x45 && reader.bytes[reader.pos + 1] === 0x49 &&
+                    reader.isWhitespace(reader.bytes[reader.pos + 2])) {
+                  reader.pos += 2;
+                  break;
+                }
+                reader.pos++;
+              }
+              break;
+          }
+          operands.length = 0;
+        } else {
+          operands.push(tok);
+        }
+      }
+      return runs;
+    }
+
+    // Reconstruct structured pages & paragraphs from positioned text runs
+    function isCJK(ch) {
+      if (!ch) return false;
+      const c = ch.charCodeAt(0);
+      return (c >= 0x3000 && c <= 0x9FFF) || (c >= 0xF900 && c <= 0xFAFF) || (c >= 0xFF00 && c <= 0xFFEF);
+    }
+
+    function buildStructuredDocument(rawPages, options) {
+      // Compute median body font size across all runs
+      const allSizes = [];
+      for (const runs of rawPages) {
+        for (const r of runs) {
+          if (r.text.trim()) allSizes.push(Math.round(r.fontSize * 2) / 2);
+        }
+      }
+      allSizes.sort((a, b) => a - b);
+      const bodySize = allSizes.length ? allSizes[Math.floor(allSizes.length * 0.5)] : 12;
+
+      const structuredPages = [];
+
+      for (let pIdx = 0; pIdx < rawPages.length; pIdx++) {
+        const runs = rawPages[pIdx].filter(r => r.text && r.text.length > 0);
+        if (runs.length === 0) {
+          structuredPages.push({ pageNumber: pIdx + 1, blocks: [] });
+          continue;
+        }
+
+        // Group runs into visual lines by Y coordinate
+        runs.sort((a, b) => b.y - a.y || a.x - b.x);
+        const lines = [];
+        for (const run of runs) {
+          let placed = false;
+          for (let i = lines.length - 1; i >= Math.max(0, lines.length - 5); i--) {
+            const line = lines[i];
+            const tol = Math.max(line.fontSize, run.fontSize) * 0.45;
+            if (Math.abs(line.y - run.y) <= tol) {
+              line.runs.push(run);
+              line.y = (line.y * (line.runs.length - 1) + run.y) / line.runs.length;
+              placed = true;
+              break;
+            }
+          }
+          if (!placed) {
+            lines.push({ y: run.y, fontSize: run.fontSize, runs: [run] });
+          }
+        }
+
+        lines.sort((a, b) => b.y - a.y);
+
+        // Assemble text per line
+        const parsedLines = [];
+        for (const line of lines) {
+          line.runs.sort((a, b) => a.x - b.x);
+          let text = '';
+          let prevEndX = null;
+          let boldChars = 0;
+          let totalChars = 0;
+          let maxFont = 0;
+
+          for (const r of line.runs) {
+            const t = r.text;
+            if (!t) continue;
+            if (prevEndX !== null) {
+              const gap = r.x - prevEndX;
+              const lastCh = text[text.length - 1];
+              const nextCh = t[0];
+              const needsSpace = gap > r.fontSize * 0.25 && lastCh !== ' ' && nextCh !== ' ' && !(isCJK(lastCh) && isCJK(nextCh));
+              if (needsSpace) text += ' ';
+            }
+            text += t;
+            const trimmedLen = t.trim().length;
+            totalChars += trimmedLen;
+            if (r.isBold) boldChars += trimmedLen;
+            if (r.fontSize > maxFont) maxFont = r.fontSize;
+
+            let estW = 0;
+            for (let k = 0; k < t.length; k++) {
+              estW += (isCJK(t[k]) ? 1.0 : 0.52) * r.fontSize;
+            }
+            prevEndX = r.x + estW;
+          }
+
+          const cleaned = text.replace(/\s+/g, ' ').trim();
+          if (!cleaned) continue;
+
+          const isBold = totalChars > 0 && boldChars / totalChars >= 0.7;
+          let type = 'paragraph';
+          if (options.detectHeadings && cleaned.length <= 120) {
+            if (maxFont >= bodySize * 1.55) type = 'h1';
+            else if (maxFont >= bodySize * 1.3) type = 'h2';
+            else if (maxFont >= bodySize * 1.15 || (isBold && maxFont >= bodySize * 1.05 && cleaned.length <= 60)) type = 'h3';
+          }
+
+          parsedLines.push({
+            y: line.y,
+            x: line.runs[0].x,
+            fontSize: maxFont || bodySize,
+            isBold,
+            type,
+            text: cleaned
+          });
+        }
+
+        // Merge lines into paragraphs
+        const blocks = [];
+        const listPrefixRe = /^([•●◦▪▫\-–—\*]|\d+[\.\)、]|[（(]\d+[）)]|[一二三四五六七八九十]+[、\.])\s*/;
+
+        for (let i = 0; i < parsedLines.length; i++) {
+          const cur = parsedLines[i];
+          if (!options.mergeLines || blocks.length === 0) {
+            blocks.push({ type: cur.type, text: cur.text, isBold: cur.isBold, _lastY: cur.y, _fontSize: cur.fontSize });
+            continue;
+          }
+          const prev = blocks[blocks.length - 1];
+          const yGap = prev._lastY - cur.y;
+          const normalLineStep = Math.max(prev._fontSize, cur.fontSize) * 1.65;
+          const startsList = listPrefixRe.test(cur.text);
+          const sameKind = prev.type === 'paragraph' && cur.type === 'paragraph';
+          const prevEndedSentence = /[。！？!?\.\:：]$/.test(prev.text) && prev.text.length < 36;
+
+          if (sameKind && yGap > 0 && yGap <= normalLineStep && !startsList && !prevEndedSentence) {
+            const joiner = (isCJK(prev.text[prev.text.length - 1]) || isCJK(cur.text[0])) ? '' : ' ';
+            prev.text = prev.text + joiner + cur.text;
+            prev._lastY = cur.y;
+          } else {
+            blocks.push({ type: cur.type, text: cur.text, isBold: cur.isBold, _lastY: cur.y, _fontSize: cur.fontSize });
+          }
+        }
+
+        structuredPages.push({
+          pageNumber: pIdx + 1,
+          blocks: blocks.map(({ type, text, isBold }) => ({ type, text, isBold }))
+        });
+      }
+
+      return structuredPages;
+    }
+
+    async function parsePDFFile(arrayBuffer, options, onProgress) {
+      const bytes = new Uint8Array(arrayBuffer);
+      onProgress(10, '正在解析 PDF 檔案結構...');
+      const pdf = new PDFDocument(bytes);
+      await pdf.init();
+
+      const pages = await pdf.getPages();
+      if (pages.length === 0) {
+        throw new Error('找不到任何 PDF 頁面');
+      }
+
+      const rawPages = [];
+      for (let i = 0; i < pages.length; i++) {
+        const pct = 15 + Math.round(((i + 1) / pages.length) * 70);
+        onProgress(pct, `正在擷取第 ${i + 1} / ${pages.length} 頁文字...`);
+
+        const { pageDict, resources } = pages[i];
+        const contentsVal = await pdf.resolve(pageDict.Contents);
+        const contentStreams = Array.isArray(contentsVal) ? contentsVal : (contentsVal ? [contentsVal] : []);
+
+        const chunks = [];
+        let totalLen = 0;
+        for (const cRef of contentStreams) {
+          const st = await pdf.resolve(cRef);
+          if (st && st.__pdfStream) {
+            const dec = await pdf.decodeStream(st);
+            chunks.push(dec);
+            totalLen += dec.length + 1;
+          }
+        }
+        const merged = new Uint8Array(totalLen);
+        let off = 0;
+        for (const c of chunks) {
+          merged.set(c, off);
+          off += c.length;
+          merged[off++] = 0x0A;
+        }
+
+        const runs = await extractRunsFromStream(pdf, merged, resources);
+        rawPages.push(runs);
+
+        // Yield to UI thread periodically for large PDFs
+        if (i % 4 === 3) await new Promise(r => setTimeout(r, 0));
+      }
+
+      onProgress(92, '正在重組段落與標題格式...');
+      const structured = buildStructuredDocument(rawPages, options);
+      onProgress(100, '解析完成');
+      return structured;
+    }
+
+    // =========================================================================
+    // 2. PURE-JS DOCX (OOXML + ZIP) GENERATOR
+    // =========================================================================
+
+    const CRC_TABLE = (() => {
+      const t = new Uint32Array(256);
+      for (let n = 0; n < 256; n++) {
+        let c = n;
+        for (let k = 0; k < 8; k++) {
+          c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+        }
+        t[n] = c >>> 0;
+      }
+      return t;
+    })();
+
+    function crc32(bytes) {
+      let c = 0xFFFFFFFF;
+      for (let i = 0; i < bytes.length; i++) {
+        c = CRC_TABLE[(c ^ bytes[i]) & 0xFF] ^ (c >>> 8);
+      }
+      return (c ^ 0xFFFFFFFF) >>> 0;
+    }
+
+    function createZip(files) {
+      const enc = new TextEncoder();
+      const localParts = [];
+      const centralParts = [];
+      let offset = 0;
+
+      for (const file of files) {
+        const nameBytes = enc.encode(file.name);
+        const dataBytes = typeof file.content === 'string' ? enc.encode(file.content) : file.content;
+        const crc = crc32(dataBytes);
+        const size = dataBytes.length;
+
+        // Local file header (30 bytes + name)
+        const lh = new Uint8Array(30 + nameBytes.length);
+        const lv = new DataView(lh.buffer);
+        lv.setUint32(0, 0x04034B50, true); // signature
+        lv.setUint16(4, 20, true);         // version needed
+        lv.setUint16(6, 0x0800, true);     // UTF-8 flag
+        lv.setUint16(8, 0, true);          // method: STORE
+        lv.setUint16(10, 0, true);         // mod time
+        lv.setUint16(12, 0x21, true);      // mod date
+        lv.setUint32(14, crc, true);
+        lv.setUint32(18, size, true);
+        lv.setUint32(22, size, true);
+        lv.setUint16(26, nameBytes.length, true);
+        lv.setUint16(28, 0, true);
+        lh.set(nameBytes, 30);
+
+        localParts.push(lh, dataBytes);
+
+        // Central directory header (46 bytes + name)
+        const ch = new Uint8Array(46 + nameBytes.length);
+        const cv = new DataView(ch.buffer);
+        cv.setUint32(0, 0x02014B50, true);
+        cv.setUint16(4, 20, true);
+        cv.setUint16(6, 20, true);
+        cv.setUint16(8, 0x0800, true);
+        cv.setUint16(10, 0, true);
+        cv.setUint16(12, 0, true);
+        cv.setUint16(14, 0x21, true);
+        cv.setUint32(16, crc, true);
+        cv.setUint32(20, size, true);
+        cv.setUint32(24, size, true);
+        cv.setUint16(28, nameBytes.length, true);
+        cv.setUint16(30, 0, true);
+        cv.setUint16(32, 0, true);
+        cv.setUint16(34, 0, true);
+        cv.setUint16(36, 0, true);
+        cv.setUint32(38, 0, true);
+        cv.setUint32(42, offset, true);
+        ch.set(nameBytes, 46);
+
+        centralParts.push(ch);
+        offset += lh.length + dataBytes.length;
+      }
+
+      let cdSize = 0;
+      for (const c of centralParts) cdSize += c.length;
+
+      // End of central directory record (22 bytes)
+      const eocd = new Uint8Array(22);
+      const ev = new DataView(eocd.buffer);
+      ev.setUint32(0, 0x06054B50, true);
+      ev.setUint16(4, 0, true);
+      ev.setUint16(6, 0, true);
+      ev.setUint16(8, files.length, true);
+      ev.setUint16(10, files.length, true);
+      ev.setUint32(12, cdSize, true);
+      ev.setUint32(16, offset, true);
+      ev.setUint16(20, 0, true);
+
+      const total = offset + cdSize + eocd.length;
+      const out = new Uint8Array(total);
+      let pos = 0;
+      for (const p of localParts) { out.set(p, pos); pos += p.length; }
+      for (const p of centralParts) { out.set(p, pos); pos += p.length; }
+      out.set(eocd, pos);
+      return out;
+    }
+
+    function escapeXml(str) {
+      return String(str)
+        .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&apos;');
+    }
+
+    function generateDocxBytes(pages, options) {
+      const font = escapeXml(options.font || 'Microsoft JhengHei');
+
+      const bodyParts = [];
+      for (let i = 0; i < pages.length; i++) {
+        const page = pages[i];
+        if (i > 0 && options.pageBreaks) {
+          bodyParts.push('<w:p><w:r><w:br w:type="page"/></w:r></w:p>');
+        }
+        for (const blk of page.blocks) {
+          const text = blk.text || '';
+          const lines = text.split(/\r?\n/);
+          let styleId = 'Normal';
+          if (blk.type === 'h1') styleId = 'Heading1';
+          else if (blk.type === 'h2') styleId = 'Heading2';
+          else if (blk.type === 'h3') styleId = 'Heading3';
+
+          const pPr = `<w:pPr><w:pStyle w:val="${styleId}"/></w:pPr>`;
+          const boldXml = (blk.isBold && styleId === 'Normal') ? '<w:b/><w:bCs/>' : '';
+          const rPr = `<w:rPr><w:rFonts w:ascii="${font}" w:hAnsi="${font}" w:eastAsia="${font}" w:cs="${font}"/>${boldXml}</w:rPr>`;
+
+          const runInner = lines.map((line, idx) => {
+            const br = idx > 0 ? '<w:br/>' : '';
+            return `${br}<w:t xml:space="preserve">${escapeXml(line)}</w:t>`;
+          }).join('');
+
+          bodyParts.push(`<w:p>${pPr}<w:r>${rPr}${runInner}</w:r></w:p>`);
+        }
+      }
+
+      if (bodyParts.length === 0) {
+        bodyParts.push('<w:p><w:r><w:t></w:t></w:r></w:p>');
+      }
+
+      const contentTypesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>
+  <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
+  <Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>
+</Types>`;
+
+      const rootRelsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
+</Relationships>`;
+
+      const docRelsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
+</Relationships>`;
+
+      const stylesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:docDefaults>
+    <w:rPrDefault>
+      <w:rPr>
+        <w:rFonts w:ascii="${font}" w:hAnsi="${font}" w:eastAsia="${font}" w:cs="${font}"/>
+        <w:sz w:val="22"/>
+        <w:szCs w:val="22"/>
+      </w:rPr>
+    </w:rPrDefault>
+    <w:pPrDefault>
+      <w:pPr>
+        <w:spacing w:after="120" w:line="276" w:lineRule="auto"/>
+      </w:pPr>
+    </w:pPrDefault>
+  </w:docDefaults>
+  <w:style w:type="paragraph" w:default="1" w:styleId="Normal">
+    <w:name w:val="Normal"/>
+    <w:qFormat/>
+  </w:style>
+  <w:style w:type="paragraph" w:styleId="Heading1">
+    <w:name w:val="heading 1"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr><w:keepNext/><w:spacing w:before="280" w:after="120"/></w:pPr>
+    <w:rPr><w:b/><w:bCs/><w:sz w:val="36"/><w:szCs w:val="36"/></w:rPr>
+  </w:style>
+  <w:style w:type="paragraph" w:styleId="Heading2">
+    <w:name w:val="heading 2"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr><w:keepNext/><w:spacing w:before="220" w:after="100"/></w:pPr>
+    <w:rPr><w:b/><w:bCs/><w:sz w:val="30"/><w:szCs w:val="30"/></w:rPr>
+  </w:style>
+  <w:style w:type="paragraph" w:styleId="Heading3">
+    <w:name w:val="heading 3"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr><w:keepNext/><w:spacing w:before="160" w:after="80"/></w:pPr>
+    <w:rPr><w:b/><w:bCs/><w:sz w:val="26"/><w:szCs w:val="26"/></w:rPr>
+  </w:style>
+</w:styles>`;
+
+      const documentXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:body>
+    ${bodyParts.join('\n    ')}
+    <w:sectPr>
+      <w:pgSz w:w="11906" w:h="16838"/>
+      <w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/>
+    </w:sectPr>
+  </w:body>
+</w:document>`;
+
+      return createZip([
+        { name: '[Content_Types].xml', content: contentTypesXml },
+        { name: '_rels/.rels', content: rootRelsXml },
+        { name: 'word/_rels/document.xml.rels', content: docRelsXml },
+        { name: 'word/styles.xml', content: stylesXml },
+        { name: 'word/document.xml', content: documentXml }
+      ]);
+    }
+
+    // =========================================================================
+    // 3. UI CONTROLLER
+    // =========================================================================
+
+    const dropzone = document.getElementById("dropzone");
+    const fileInput = document.getElementById("file-input");
+    const fileInfo = document.getElementById("file-info");
+    const fileNameEl = document.getElementById("file-name");
+    const fileMetaEl = document.getElementById("file-meta");
+    const btnChangeFile = document.getElementById("btn-change-file");
+    const btnClearFile = document.getElementById("btn-clear-file");
+    const btnConvert = document.getElementById("btn-convert");
+    const btnConvertLabel = document.getElementById("btn-convert-label");
+    const convertIcon = document.getElementById("convert-icon");
+    const convertSpinner = document.getElementById("convert-spinner");
+    const btnDownload = document.getElementById("btn-download");
+    const btnDownloadSecondary = document.getElementById("btn-download-secondary");
+    const btnCopyWord = document.getElementById("btn-copy-word");
+    const btnCopySecondary = document.getElementById("btn-copy-secondary");
+    const btnCopyLabel = document.getElementById("btn-copy-label");
+    const statusText = document.getElementById("status-text");
+    const progressWrap = document.getElementById("progress-wrap");
+    const progressBar = document.getElementById("progress-bar");
+    const progressDetail = document.getElementById("progress-detail");
+    const alertBox = document.getElementById("alert-box");
+    const sandboxNotice = document.getElementById("sandbox-notice");
+    const resultSection = document.getElementById("result-section");
+    const previewContainer = document.getElementById("preview-container");
+    const statPages = document.getElementById("stat-pages");
+    const statParagraphs = document.getElementById("stat-paragraphs");
+    const statChars = document.getElementById("stat-chars");
+
+    const optMergeLines = document.getElementById("opt-merge-lines");
+    const optDetectHeadings = document.getElementById("opt-detect-headings");
+    const optPageBreaks = document.getElementById("opt-page-breaks");
+    const optFont = document.getElementById("opt-font");
+
+    const isInIframe = (() => {
+      try { return window.self !== window.top; } catch (_) { return true; }
+    })();
+
+    let selectedFile = null;
+    let convertedPages = null;
+
+    function formatBytes(bytes) {
+      if (bytes < 1024) return bytes + " B";
+      if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + " KB";
+      return (bytes / (1024 * 1024)).toFixed(2) + " MB";
+    }
+
+    function showAlert(type, message) {
+      alertBox.className = "alert alert-" + (type === "error" ? "error" : type === "warning" ? "warning" : "success");
+      alertBox.textContent = message;
+    }
+
+    function hideAlert() {
+      alertBox.className = "alert hidden";
+    }
+
+    function setFile(file) {
+      hideAlert();
+      if (!file) return;
+      if (!file.name.toLowerCase().endsWith(".pdf") && file.type !== "application/pdf") {
+        showAlert("error", "請上傳副檔名為 .pdf 的檔案。");
+        return;
+      }
+      selectedFile = file;
+      convertedPages = null;
+      fileNameEl.textContent = file.name;
+      fileMetaEl.textContent = formatBytes(file.size) + "・準備轉換";
+      fileInfo.classList.remove("hidden");
+      dropzone.classList.add("hidden");
+      btnConvert.disabled = false;
+      btnDownload.classList.add("hidden");
+      btnCopyWord.classList.add("hidden");
+      sandboxNotice.classList.add("hidden");
+      resultSection.classList.add("hidden");
+      progressWrap.classList.add("hidden");
+      statusText.textContent = "";
+    }
+
+    function clearFile() {
+      selectedFile = null;
+      convertedPages = null;
+      fileInput.value = "";
+      fileInfo.classList.add("hidden");
+      dropzone.classList.remove("hidden");
+      btnConvert.disabled = true;
+      btnDownload.classList.add("hidden");
+      btnCopyWord.classList.add("hidden");
+      sandboxNotice.classList.add("hidden");
+      resultSection.classList.add("hidden");
+      progressWrap.classList.add("hidden");
+      statusText.textContent = "";
+      hideAlert();
+    }
+
+    dropzone.addEventListener("click", () => fileInput.click());
+    dropzone.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        fileInput.click();
+      }
+    });
+    btnChangeFile.addEventListener("click", () => fileInput.click());
+    btnClearFile.addEventListener("click", clearFile);
+
+    fileInput.addEventListener("change", (e) => {
+      if (e.target.files && e.target.files[0]) setFile(e.target.files[0]);
+    });
+
+    dropzone.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      dropzone.classList.add("dropzone-active");
+    });
+    dropzone.addEventListener("dragleave", () => {
+      dropzone.classList.remove("dropzone-active");
+    });
+    dropzone.addEventListener("drop", (e) => {
+      e.preventDefault();
+      dropzone.classList.remove("dropzone-active");
+      if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+        setFile(e.dataTransfer.files[0]);
+      }
+    });
+
+    function renderPreview(pages) {
+      previewContainer.innerHTML = "";
+      let totalBlocks = 0;
+      let totalChars = 0;
+
+      for (let pIdx = 0; pIdx < pages.length; pIdx++) {
+        const page = pages[pIdx];
+        const pageWrap = document.createElement("div");
+        pageWrap.className = "preview-page";
+
+        const pageHeader = document.createElement("div");
+        pageHeader.className = "preview-page-header";
+        pageHeader.textContent = "第 " + page.pageNumber + " 頁";
+        pageWrap.appendChild(pageHeader);
+
+        if (page.blocks.length === 0) {
+          const empty = document.createElement("p");
+          empty.className = "preview-empty";
+          empty.textContent = "（此頁未偵測到可擷取文字）";
+          pageWrap.appendChild(empty);
+        } else {
+          for (let bIdx = 0; bIdx < page.blocks.length; bIdx++) {
+            const blk = page.blocks[bIdx];
+            totalBlocks++;
+            totalChars += blk.text.length;
+
+            const el = document.createElement(blk.type === "h1" ? "h2" : blk.type === "h2" ? "h3" : blk.type === "h3" ? "h4" : "p");
+            el.contentEditable = "true";
+            el.spellcheck = false;
+            el.textContent = blk.text;
+
+            let cls = "preview-block ";
+            if (blk.type === "h1") cls += "preview-h1";
+            else if (blk.type === "h2") cls += "preview-h2";
+            else if (blk.type === "h3") cls += "preview-h3";
+            else cls += "preview-p" + (blk.isBold ? " preview-bold" : "");
+            el.className = cls;
+
+            el.addEventListener("input", () => {
+              blk.text = el.innerText;
+            });
+
+            pageWrap.appendChild(el);
+          }
+        }
+        previewContainer.appendChild(pageWrap);
+      }
+
+      statPages.textContent = pages.length + " 頁";
+      statParagraphs.textContent = totalBlocks + " 個段落";
+      statChars.textContent = totalChars.toLocaleString() + " 字元";
+      resultSection.classList.remove("hidden");
+      return { totalBlocks, totalChars };
+    }
+
+    async function downloadDocx() {
+      if (!convertedPages || !selectedFile) return;
+      const docxBytes = generateDocxBytes(convertedPages, {
+        pageBreaks: optPageBreaks.checked,
+        font: optFont.value
+      });
+      const blob = new Blob([docxBytes], {
+        type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+      });
+      const baseName = selectedFile.name.replace(/\.pdf$/i, "") || "converted";
+      const fileName = baseName + ".docx";
+
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = fileName;
+      a.rel = "noopener";
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+
+      if (isInIframe) {
+        sandboxNotice.classList.remove("hidden");
+        statusText.textContent = "已送出下載（若預覽視窗攔截，請改用 GitHub Pages 網址）";
+      } else {
+        statusText.textContent = "已開始下載 " + fileName;
+      }
+    }
+
+    async function copyFormattedForWord() {
+      if (!convertedPages) return;
+      const font = escapeXml(optFont.value || "Microsoft JhengHei");
+      const htmlParts = [];
+      const textParts = [];
+
+      for (let i = 0; i < convertedPages.length; i++) {
+        const page = convertedPages[i];
+        if (i > 0 && optPageBreaks.checked) {
+          htmlParts.push("<br style=\"page-break-before: always;\" />");
+          textParts.push("\n---\n");
+        }
+        for (const blk of page.blocks) {
+          const safe = escapeXml(blk.text || "").replace(/\r?\n/g, "<br/>");
+          textParts.push(blk.text || "");
+          if (blk.type === "h1") {
+            htmlParts.push("<h1 style=\"font-family:'" + font + "',sans-serif;font-size:18pt;font-weight:bold;\">" + safe + "</h1>");
+          } else if (blk.type === "h2") {
+            htmlParts.push("<h2 style=\"font-family:'" + font + "',sans-serif;font-size:15pt;font-weight:bold;\">" + safe + "</h2>");
+          } else if (blk.type === "h3") {
+            htmlParts.push("<h3 style=\"font-family:'" + font + "',sans-serif;font-size:13pt;font-weight:bold;\">" + safe + "</h3>");
+          } else if (blk.isBold) {
+            htmlParts.push("<p style=\"font-family:'" + font + "',sans-serif;font-size:11pt;\"><strong>" + safe + "</strong></p>");
+          } else {
+            htmlParts.push("<p style=\"font-family:'" + font + "',sans-serif;font-size:11pt;\">" + safe + "</p>");
+          }
+        }
+      }
+
+      const fullHtml = "<div>" + htmlParts.join("\n") + "</div>";
+      const fullText = textParts.join("\n\n");
+
+      let copied = false;
+      try {
+        if (navigator.clipboard && typeof ClipboardItem !== "undefined") {
+          await navigator.clipboard.write([
+            new ClipboardItem({
+              "text/html": new Blob([fullHtml], { type: "text/html" }),
+              "text/plain": new Blob([fullText], { type: "text/plain" })
+            })
+          ]);
+          copied = true;
+        }
+      } catch (_) {}
+
+      if (!copied) {
+        const holder = document.createElement("div");
+        holder.contentEditable = "true";
+        holder.innerHTML = fullHtml;
+        holder.style.position = "fixed";
+        holder.style.left = "-9999px";
+        document.body.appendChild(holder);
+        const range = document.createRange();
+        range.selectNodeContents(holder);
+        const sel = window.getSelection();
+        sel.removeAllRanges();
+        sel.addRange(range);
+        try { copied = document.execCommand("copy"); } catch (_) {}
+        sel.removeAllRanges();
+        document.body.removeChild(holder);
+      }
+
+      if (copied) {
+        const orig = btnCopyLabel.textContent;
+        btnCopyLabel.textContent = "已複製！請直接貼到 Word";
+        statusText.textContent = "已複製格式內容，開啟 Word 按 Ctrl+V / Cmd+V 即可貼上";
+        setTimeout(() => { btnCopyLabel.textContent = orig; }, 3000);
+      } else {
+        showAlert("warning", "剪貼簿權限受限，請在下方預覽區直接全選複製文字。");
+      }
+    }
+
+    btnConvert.addEventListener("click", async () => {
+      if (!selectedFile) return;
+      hideAlert();
+      btnConvert.disabled = true;
+      btnDownload.classList.add("hidden");
+      btnCopyWord.classList.add("hidden");
+      convertIcon.classList.add("hidden");
+      convertSpinner.classList.remove("hidden");
+      btnConvertLabel.textContent = "轉換中...";
+      progressWrap.classList.remove("hidden");
+      progressBar.style.width = "5%";
+      progressDetail.textContent = "正在讀取檔案...";
+
+      try {
+        const buffer = await selectedFile.arrayBuffer();
+        const pages = await parsePDFFile(
+          buffer,
+          {
+            mergeLines: optMergeLines.checked,
+            detectHeadings: optDetectHeadings.checked
+          },
+          (pct, msg) => {
+            progressBar.style.width = pct + "%";
+            progressDetail.textContent = msg;
+          }
+        );
+
+        convertedPages = pages;
+        const { totalChars } = renderPreview(pages);
+        btnDownload.classList.remove("hidden");
+        btnCopyWord.classList.remove("hidden");
+        if (isInIframe) sandboxNotice.classList.remove("hidden");
+
+        if (totalChars === 0) {
+          showAlert("warning", "已讀取此 PDF，但未偵測到文字內容。此檔案可能為掃描圖片型 PDF（無內嵌文字層），需先進行 OCR 辨識才能轉出可編輯文字。");
+          statusText.textContent = "完成（未偵測到文字層）";
+        } else {
+          showAlert("success", "轉換成功！共擷取 " + pages.length + " 頁、" + totalChars.toLocaleString() + " 個字元。您可以在下方預覽或微調文字，然後點擊綠色按鈕下載 Word (.docx) 檔案。");
+          statusText.textContent = "轉換完成，可立即下載";
+        }
+        fileMetaEl.textContent = formatBytes(selectedFile.size) + "・共 " + pages.length + " 頁";
+      } catch (err) {
+        console.error(err);
+        showAlert("error", "轉換失敗：" + (err && err.message ? err.message : "無法解析此 PDF 檔案"));
+        statusText.textContent = "轉換失敗";
+      } finally {
+        btnConvert.disabled = false;
+        convertIcon.classList.remove("hidden");
+        convertSpinner.classList.add("hidden");
+        btnConvertLabel.textContent = "重新轉換";
+      }
+    });
+
+    btnDownload.addEventListener("click", downloadDocx);
+    btnDownloadSecondary.addEventListener("click", downloadDocx);
+    btnCopyWord.addEventListener("click", copyFormattedForWord);
+    btnCopySecondary.addEventListener("click", copyFormattedForWord);
+
+    window.__pdfToWordEngine = { parsePDFFile, generateDocxBytes };
+  })();
+  </script>
+</body>
+</html>
