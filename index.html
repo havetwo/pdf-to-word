@@ -667,7 +667,7 @@
   <main class="container">
     <header class="header">
       <div>
-        <h1>PDF 轉 Word 轉換器 <span style="font-size:0.72rem;font-weight:600;padding:2px 7px;border-radius:999px;background:#eff6ff;color:#2563eb;border:1px solid #bfdbfe;vertical-align:middle;">v4.9 智慧備援防中斷版</span></h1>
+        <h1>PDF 轉 Word 轉換器 <span style="font-size:0.72rem;font-weight:600;padding:2px 7px;border-radius:999px;background:#eff6ff;color:#2563eb;border:1px solid #bfdbfe;vertical-align:middle;">v4.9.1 多層備援版</span></h1>
         <p>上傳 PDF 檔案，即時轉換為可編輯的 <code class="code-tag">.docx</code> 文件並下載</p>
       </div>
       <div class="privacy-badge">
@@ -2472,7 +2472,7 @@
     }
 
     async function callAIVisionAPIWithRetry(provider, model, apiKey, base64Jpeg, onRetryStatus, signal) {
-      const geminiFallbacks = ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-4-hydrogen"].filter(m => m !== model);
+      const geminiFallbacks = ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-4-hydrogen", "gemini-2.5-flash", "gemini-2.5-flash-lite"].filter(m => m !== model);
       const delays = [2500, 5000, 8000];
       let lastErr = null;
       let curModel = model;
