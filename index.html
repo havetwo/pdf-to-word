@@ -592,7 +592,7 @@
   <main class="container">
     <header class="header">
       <div>
-        <h1>PDF 轉 Word 轉換器 <span style="font-size:0.72rem;font-weight:600;padding:2px 7px;border-radius:999px;background:#eff6ff;color:#2563eb;border:1px solid #bfdbfe;vertical-align:middle;">v3.0</span></h1>
+        <h1>PDF 轉 Word 轉換器 <span style="font-size:0.72rem;font-weight:600;padding:2px 7px;border-radius:999px;background:#eff6ff;color:#2563eb;border:1px solid #bfdbfe;vertical-align:middle;">v3.1</span></h1>
         <p>上傳 PDF 檔案，即時轉換為可編輯的 <code class="code-tag">.docx</code> 文件並下載</p>
       </div>
       <div class="privacy-badge">
@@ -2340,8 +2340,8 @@
             const d = imgData.data;
             for (let p = 0; p < d.length; p += 4) {
               const g = 0.299 * d[p] + 0.587 * d[p + 1] + 0.114 * d[p + 2];
-              // Gentle contrast stretch to crisp up text edges
-              const v = g < 128 ? Math.max(0, (g - 20) * 1.15) : Math.min(255, 128 + (g - 128) * 1.2);
+              // Gently darken thin anti-aliased strokes (like DFKai-SB / scanned text) without washing them out
+              const v = g < 215 ? Math.max(0, Math.round(g * 0.86)) : 255;
               d[p] = d[p + 1] = d[p + 2] = v;
             }
             octx.putImageData(imgData, 0, 0);
@@ -2501,25 +2501,23 @@
 
                 const boxWPt = (cl.x1 - cl.x0) / scale;
                 const boxHPt = (cl.y1 - cl.y0) / scale;
-                let fontSizePt = Math.max(7.5, Math.min(22, medianHPt * 0.78));
+                let fontSizePt = Math.max(8, Math.min(26, medianHPt * 1.05));
 
-                let estW = 0;
+                let charUnits = 0;
                 for (let ci = 0; ci < cleaned.length; ci++) {
-                  estW += (isCJK(cleaned[ci]) ? 1.0 : 0.54) * fontSizePt;
+                  charUnits += isCJK(cleaned[ci]) ? 1.02 : 0.54;
                 }
-                if (estW > boxWPt * 1.12 && boxWPt > 16) {
-                  fontSizePt = Math.max(7, fontSizePt * ((boxWPt * 1.06) / estW));
-                  estW = 0;
-                  for (let ci = 0; ci < cleaned.length; ci++) {
-                    estW += (isCJK(cleaned[ci]) ? 1.0 : 0.54) * fontSizePt;
-                  }
+                let estW = charUnits * fontSizePt;
+                if (estW > boxWPt * 1.08 && boxWPt > 16 && charUnits > 0) {
+                  fontSizePt = Math.max(7.5, Math.min(fontSizePt, (boxWPt * 1.04) / charUnits));
+                  estW = charUnits * fontSizePt;
                 }
 
                 const clCol = sampleBoxColors(ctx, cl.x0, cl.y0, cl.x1, cl.y1, canvas.width, canvas.height);
                 const xPt = cl.x0 / scale;
-                const yPt = Math.max(0, yPtRaw);
-                const finalWPt = Math.min(pageWidthPt - xPt, Math.max(boxWPt * 1.04, estW * 1.05, fontSizePt * 1.5));
-                const finalHPt = Math.max(boxHPt * 1.15, fontSizePt * 1.35);
+                const yPt = Math.max(0, yPtRaw - fontSizePt * 0.08);
+                const finalWPt = Math.min(pageWidthPt - xPt, Math.max(boxWPt * 1.03, estW * 1.04, fontSizePt * 1.5));
+                const finalHPt = Math.max(fontSizePt * 1.25, Math.min(boxHPt * 1.1, fontSizePt * 1.45));
                 const isBold = clCol.isDarkBg || (isTopHeaderArea && medianHPt >= pageBodyHPt * 1.32);
 
                 rowBoxes.push({
@@ -3509,6 +3507,30 @@
     tabCompare.addEventListener("click", () => setActiveTab("compare"));
     tabList.addEventListener("click", () => setActiveTab("list"));
 
+    function refreshRightBgLive(page) {
+      if (!page || !page.origCanvas || !page.renderScale) return;
+      const scale = page.renderScale;
+      const c = document.createElement("canvas");
+      c.width = page.origCanvas.width;
+      c.height = page.origCanvas.height;
+      const ctx = c.getContext("2d", { willReadFrequently: true });
+      ctx.drawImage(page.origCanvas, 0, 0);
+      for (const box of (page.textBoxes || [])) {
+        if (box.coverBg === false) continue;
+        const x0 = Math.max(0, box.xPt * scale);
+        const y0 = Math.max(0, box.yPt * scale);
+        const x1 = Math.min(c.width, (box.xPt + box.wPt) * scale);
+        const y1 = Math.min(c.height, (box.yPt + box.hPt) * scale);
+        const col = sampleBoxColors(ctx, x0, y0, x1, y1, c.width, c.height);
+        ctx.fillStyle = col.bgCss;
+        ctx.fillRect(Math.max(0, x0 - 2), Math.max(0, y0 - 1.5), (x1 - x0) + 4, Math.max(1, (y1 - y0) + 3));
+      }
+      const url = c.toDataURL("image/jpeg", 0.72);
+      if (page.image) page.image.dataUrl = url;
+      const bgImg = stageRight.querySelector("img");
+      if (bgImg) bgImg.src = url;
+    }
+
     function updateInspector() {
       const page = convertedPages && convertedPages[activePageIdx];
       const box = page && page.textBoxes && page.textBoxes[selectedBoxIdx];
@@ -3628,6 +3650,7 @@
           const onUp = () => {
             window.removeEventListener("mousemove", onMove);
             window.removeEventListener("mouseup", onUp);
+            refreshRightBgLive(page);
           };
           window.addEventListener("mousemove", onMove);
           window.addEventListener("mouseup", onUp);
@@ -3648,6 +3671,7 @@
           const onUp = () => {
             window.removeEventListener("mousemove", onMove);
             window.removeEventListener("mouseup", onUp);
+            refreshRightBgLive(page);
           };
           window.addEventListener("mousemove", onMove);
           window.addEventListener("mouseup", onUp);
@@ -3694,8 +3718,9 @@
       if (!Number.isNaN(v)) { box.yPt = Math.max(0, v); renderComparePage(); }
     });
     inspCover.addEventListener("change", () => {
-      const box = convertedPages?.[activePageIdx]?.textBoxes?.[selectedBoxIdx];
-      if (box) box.coverBg = inspCover.checked;
+      const page = convertedPages?.[activePageIdx];
+      const box = page?.textBoxes?.[selectedBoxIdx];
+      if (box) { box.coverBg = inspCover.checked; refreshRightBgLive(page); }
     });
     inspBold.addEventListener("click", () => {
       const box = convertedPages?.[activePageIdx]?.textBoxes?.[selectedBoxIdx];
@@ -3708,6 +3733,7 @@
       if (!page || !page.textBoxes || selectedBoxIdx < 0) return;
       page.textBoxes.splice(selectedBoxIdx, 1);
       selectedBoxIdx = -1;
+      refreshRightBgLive(page);
       renderComparePage();
     });
 
@@ -3730,6 +3756,7 @@
         source: "manual"
       });
       selectedBoxIdx = page.textBoxes.length - 1;
+      refreshRightBgLive(page);
       renderComparePage();
     });
 
