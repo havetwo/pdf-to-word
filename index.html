@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://cdnjs.cloudflare.com blob:; worker-src blob: https://cdnjs.cloudflare.com; style-src 'unsafe-inline'; img-src 'self' data: blob:; connect-src https://generativelanguage.googleapis.com https://api.openai.com https://api.anthropic.com https://openrouter.ai https://cdnjs.cloudflare.com; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none';" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>PDF 轉 Word 轉換器｜免費本機離線轉檔 (.docx)</title>
   <meta name="description" content="於瀏覽器本機將 PDF 檔案轉換為可編輯的 Word (.docx) 檔案並立即下載，支援繁體中文、自動標題偵測與段落重組。" />
@@ -661,13 +662,13 @@
       margin: 0;
     }
   </style>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" integrity="sha512-q+4liFwdPC/bNdhUpZx6aXDx/h77yEQtn4I1slHydcbZK34nLaR3cAeYSJshoxIOq3mjEf7xJE8YWIUHMn+oCQ==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
 </head>
 <body>
   <main class="container">
     <header class="header">
       <div>
-        <h1>PDF 轉 Word 轉換器 <span style="font-size:0.72rem;font-weight:600;padding:2px 7px;border-radius:999px;background:#eff6ff;color:#2563eb;border:1px solid #bfdbfe;vertical-align:middle;">v4.9.2 最新備援版</span></h1>
+        <h1>PDF 轉 Word 轉換器 <span style="font-size:0.72rem;font-weight:600;padding:2px 7px;border-radius:999px;background:#eff6ff;color:#2563eb;border:1px solid #bfdbfe;vertical-align:middle;">v5.0 安全精簡版</span></h1>
         <p>上傳 PDF 檔案，即時轉換為可編輯的 <code class="code-tag">.docx</code> 文件並下載</p>
       </div>
       <div class="privacy-badge">
@@ -741,12 +742,16 @@
           </label>
 
           <div class="ai-field" style="grid-column: 1 / -1;">
-            <label for="ai-apikey">API Key（僅儲存在您的瀏覽器本機，不會上傳至任何第三方伺服器）</label>
+            <label for="ai-apikey">API Key（透過 HTTPS Header 直連官方 API，預設關閉分頁即自動清除）</label>
             <div class="ai-input-row">
-              <input id="ai-apikey" type="password" class="ai-input" autocomplete="off" placeholder="請貼上對應平台的 API Key..." />
+              <input id="ai-apikey" type="password" class="ai-input" autocomplete="off" spellcheck="false" placeholder="請貼上對應平台的 API Key..." />
               <button id="btn-toggle-key" type="button" class="btn btn-secondary btn-sm">顯示</button>
               <button id="btn-clear-key" type="button" class="btn btn-ghost">清除</button>
             </div>
+            <label class="opt-check" style="margin-top:4px; font-size:0.78rem; color:var(--text-muted);">
+              <input id="ai-remember-key" type="checkbox" />
+              <span>在此瀏覽器記住 API Key（僅建議個人電腦勾選，公用電腦請勿勾選）</span>
+            </label>
           </div>
         </div>
         <p id="ai-hint-text" class="ai-hint">提示：Gemini API 可至 Google AI Studio 免費申請金鑰，對繁體中文公文與雙欄說明書的排版定位最精準。</p>
@@ -782,14 +787,6 @@
         <label class="opt-check">
           <input id="opt-page-breaks" type="checkbox" checked />
           <span>保留原文件分頁符號</span>
-        </label>
-        <label class="opt-check">
-          <input id="opt-merge-lines" type="checkbox" checked />
-          <span>智慧合併同一段落換行（流式模式）</span>
-        </label>
-        <label class="opt-check">
-          <input id="opt-detect-headings" type="checkbox" checked />
-          <span>自動偵測標題層級 H1–H3（流式模式）</span>
         </label>
       </div>
 
@@ -932,1253 +929,20 @@
     "use strict";
 
     // =========================================================================
-    // 1. PURE-JS PDF PARSER & TEXT EXTRACTOR (FlateDecode, XRef, ObjStm, CMap)
+    // 1. MULTI-AI VISION ENGINE & LAYOUT ALIGNMENT
     // =========================================================================
 
-    const WIN_ANSI_EXTRA = {
-      0x80: 0x20AC, 0x82: 0x201A, 0x83: 0x0192, 0x84: 0x201E, 0x85: 0x2026,
-      0x86: 0x2020, 0x87: 0x2021, 0x88: 0x02C6, 0x89: 0x2030, 0x8A: 0x0160,
-      0x8B: 0x2039, 0x8C: 0x0152, 0x8E: 0x017D, 0x91: 0x2018, 0x92: 0x2019,
-      0x93: 0x201C, 0x94: 0x201D, 0x95: 0x2022, 0x96: 0x2013, 0x97: 0x2014,
-      0x98: 0x02DC, 0x99: 0x2122, 0x9A: 0x0161, 0x9B: 0x203A, 0x9C: 0x0153,
-      0x9E: 0x017E, 0x9F: 0x0178
-    };
-
-    const GLYPH_MAP = {
-      space: ' ', exclam: '!', quotedbl: '"', numbersign: '#', dollar: '$',
-      percent: '%', ampersand: '&', quotesingle: "'", parenleft: '(', parenright: ')',
-      asterisk: '*', plus: '+', comma: ',', hyphen: '-', period: '.', slash: '/',
-      zero: '0', one: '1', two: '2', three: '3', four: '4', five: '5', six: '6',
-      seven: '7', eight: '8', nine: '9', colon: ':', semicolon: ';', less: '<',
-      equal: '=', greater: '>', question: '?', at: '@', bracketleft: '[',
-      backslash: '\\', bracketright: ']', asciicircum: '^', underscore: '_',
-      grave: '`', braceleft: '{', bar: '|', braceright: '}', asciitilde: '~',
-      bullet: '\u2022', endash: '\u2013', emdash: '\u2014', ellipsis: '\u2026',
-      quoteleft: '\u2018', quoteright: '\u2019', quotedblleft: '\u201C',
-      quotedblright: '\u201D', trademark: '\u2122', copyright: '\u00A9',
-      registered: '\u00AE', degree: '\u00B0', plusminus: '\u00B1',
-      multiply: '\u00D7', divide: '\u00F7', Euro: '\u20AC', sterling: '\u00A3',
-      yen: '\u00A5', section: '\u00A7', fi: 'fi', fl: 'fl', ff: 'ff', ffi: 'ffi', ffl: 'ffl',
-      minus: '-', nonbreakingspace: ' ', nbspace: ' '
-    };
-
-    function bytesToLatin1(bytes, start = 0, end = bytes.length) {
-      let out = '';
-      const chunk = 0x8000;
-      for (let i = start; i < end; i += chunk) {
-        const sub = bytes.subarray(i, Math.min(i + chunk, end));
-        out += String.fromCharCode.apply(null, sub);
-      }
-      return out;
-    }
-
-    function latin1ToBytes(str) {
-      const out = new Uint8Array(str.length);
-      for (let i = 0; i < str.length; i++) out[i] = str.charCodeAt(i) & 0xFF;
-      return out;
-    }
-
-    function decodeWinAnsi(bytes) {
-      let s = '';
-      for (let i = 0; i < bytes.length; i++) {
-        const b = bytes[i];
-        s += String.fromCharCode(WIN_ANSI_EXTRA[b] !== undefined ? WIN_ANSI_EXTRA[b] : b);
-      }
-      return s;
-    }
-
-    function decodeHexToUTF16BE(hex) {
-      const clean = hex.replace(/\s+/g, '');
-      if (clean.length === 0) return '';
-      if (clean.length <= 2) {
-        return String.fromCharCode(parseInt(clean, 16));
-      }
-      let out = '';
-      const padded = clean.length % 4 === 0 ? clean : clean.padStart(Math.ceil(clean.length / 4) * 4, '0');
-      for (let i = 0; i < padded.length; i += 4) {
-        const cp = parseInt(padded.slice(i, i + 4), 16);
-        if (!Number.isNaN(cp) && cp !== 0) out += String.fromCharCode(cp);
-      }
-      return out;
-    }
-
-    async function inflateBytes(data) {
-      async function runStream(format, input) {
-        const ds = new DecompressionStream(format);
-        const writer = ds.writable.getWriter();
-        const writePromise = writer.write(input).then(() => writer.close()).catch(() => {});
-        const reader = ds.readable.getReader();
-        const chunks = [];
-        let total = 0;
-        while (true) {
-          const { value, done } = await reader.read();
-          if (done) break;
-          chunks.push(value);
-          total += value.length;
-        }
-        await writePromise;
-        const result = new Uint8Array(total);
-        let offset = 0;
-        for (const c of chunks) {
-          result.set(c, offset);
-          offset += c.length;
-        }
-        return result;
-      }
-
-      try {
-        return await runStream('deflate', data);
-      } catch (_) {
-        try {
-          if (data.length > 2) {
-            return await runStream('deflate-raw', data.subarray(2));
-          }
-        } catch (__) {}
-        return await runStream('deflate-raw', data);
-      }
-    }
-
-    function decodeASCIIHex(data) {
-      const str = bytesToLatin1(data).replace(/[^0-9A-Fa-f]/g, '');
-      const len = Math.ceil(str.length / 2);
-      const out = new Uint8Array(len);
-      for (let i = 0; i < len; i++) {
-        const pair = str.slice(i * 2, i * 2 + 2).padEnd(2, '0');
-        out[i] = parseInt(pair, 16);
-      }
-      return out;
-    }
-
-    function decodeASCII85(data) {
-      const str = bytesToLatin1(data);
-      const out = [];
-      let tuple = 0;
-      let count = 0;
-      for (let i = 0; i < str.length; i++) {
-        const ch = str[i];
-        if (ch === '~' && str[i + 1] === '>') break;
-        if (/\s/.test(ch)) continue;
-        if (ch === 'z' && count === 0) {
-          out.push(0, 0, 0, 0);
-          continue;
-        }
-        const code = ch.charCodeAt(0) - 33;
-        if (code < 0 || code > 84) continue;
-        tuple = tuple * 85 + code;
-        count++;
-        if (count === 5) {
-          out.push((tuple >>> 24) & 0xFF, (tuple >>> 16) & 0xFF, (tuple >>> 8) & 0xFF, tuple & 0xFF);
-          tuple = 0;
-          count = 0;
-        }
-      }
-      if (count > 1) {
-        for (let i = count; i < 5; i++) tuple = tuple * 85 + 84;
-        const bytes = [(tuple >>> 24) & 0xFF, (tuple >>> 16) & 0xFF, (tuple >>> 8) & 0xFF, tuple & 0xFF];
-        for (let i = 0; i < count - 1; i++) out.push(bytes[i]);
-      }
-      return new Uint8Array(out);
-    }
-
-    function applyPredictor(data, parms) {
-      if (!parms || typeof parms !== 'object') return data;
-      const predictor = Number(parms.Predictor || 1);
-      if (predictor <= 1) return data;
-      const columns = Number(parms.Columns || 1);
-      const colors = Number(parms.Colors || 1);
-      const bpc = Number(parms.BitsPerComponent || 8);
-      const bpp = Math.max(1, Math.ceil((colors * bpc) / 8));
-      const rowBytes = Math.ceil((columns * colors * bpc) / 8);
-
-      if (predictor >= 10 && predictor <= 15) {
-        const stride = rowBytes + 1;
-        const rows = Math.floor(data.length / stride);
-        const out = new Uint8Array(rows * rowBytes);
-        let prevRow = new Uint8Array(rowBytes);
-        for (let r = 0; r < rows; r++) {
-          const filter = data[r * stride];
-          const cur = new Uint8Array(rowBytes);
-          for (let i = 0; i < rowBytes; i++) {
-            const raw = data[r * stride + 1 + i];
-            const left = i >= bpp ? cur[i - bpp] : 0;
-            const up = prevRow[i];
-            const upLeft = i >= bpp ? prevRow[i - bpp] : 0;
-            let val = raw;
-            if (filter === 1) val = (raw + left) & 0xFF;
-            else if (filter === 2) val = (raw + up) & 0xFF;
-            else if (filter === 3) val = (raw + ((left + up) >> 1)) & 0xFF;
-            else if (filter === 4) {
-              const p = left + up - upLeft;
-              const pa = Math.abs(p - left);
-              const pb = Math.abs(p - up);
-              const pc = Math.abs(p - upLeft);
-              const pr = (pa <= pb && pa <= pc) ? left : (pb <= pc ? up : upLeft);
-              val = (raw + pr) & 0xFF;
-            }
-            cur[i] = val;
-          }
-          out.set(cur, r * rowBytes);
-          prevRow = cur;
-        }
-        return out;
-      }
-      if (predictor === 2 && bpc === 8) {
-        const rows = Math.floor(data.length / rowBytes);
-        const out = new Uint8Array(data.length);
-        for (let r = 0; r < rows; r++) {
-          const base = r * rowBytes;
-          for (let i = 0; i < rowBytes; i++) {
-            out[base + i] = i < bpp ? data[base + i] : (data[base + i] + out[base + i - bpp]) & 0xFF;
-          }
-        }
-        return out;
-      }
-      return data;
-    }
-
-    // PDF Object Parser operating on raw Uint8Array
-    class PDFReader {
-      constructor(bytes, pos = 0) {
-        this.bytes = bytes;
-        this.pos = pos;
-        this.len = bytes.length;
-      }
-
-      isWhitespace(b) {
-        return b === 0x00 || b === 0x09 || b === 0x0A || b === 0x0C || b === 0x0D || b === 0x20;
-      }
-
-      isDelimiter(b) {
-        return b === 0x28 || b === 0x29 || b === 0x3C || b === 0x3E ||
-               b === 0x5B || b === 0x5D || b === 0x7B || b === 0x7D ||
-               b === 0x2F || b === 0x25;
-      }
-
-      skipWS() {
-        while (this.pos < this.len) {
-          const b = this.bytes[this.pos];
-          if (this.isWhitespace(b)) {
-            this.pos++;
-          } else if (b === 0x25) { // % comment
-            while (this.pos < this.len && this.bytes[this.pos] !== 0x0A && this.bytes[this.pos] !== 0x0D) {
-              this.pos++;
-            }
-          } else {
-            break;
-          }
-        }
-      }
-
-      readName() {
-        this.pos++; // skip '/'
-        let name = '';
-        while (this.pos < this.len) {
-          const b = this.bytes[this.pos];
-          if (this.isWhitespace(b) || this.isDelimiter(b)) break;
-          if (b === 0x23 && this.pos + 2 < this.len) { // #XX hex escape
-            const hex = String.fromCharCode(this.bytes[this.pos + 1], this.bytes[this.pos + 2]);
-            if (/^[0-9A-Fa-f]{2}$/.test(hex)) {
-              name += String.fromCharCode(parseInt(hex, 16));
-              this.pos += 3;
-              continue;
-            }
-          }
-          name += String.fromCharCode(b);
-          this.pos++;
-        }
-        return name;
-      }
-
-      readLiteralString() {
-        this.pos++; // skip '('
-        const out = [];
-        let depth = 1;
-        while (this.pos < this.len && depth > 0) {
-          const b = this.bytes[this.pos++];
-          if (b === 0x5C) { // '\'
-            if (this.pos >= this.len) break;
-            const n = this.bytes[this.pos++];
-            if (n === 0x6E) out.push(0x0A); // \n
-            else if (n === 0x72) out.push(0x0D); // \r
-            else if (n === 0x74) out.push(0x09); // \t
-            else if (n === 0x62) out.push(0x08); // \b
-            else if (n === 0x66) out.push(0x0C); // \f
-            else if (n === 0x0D) {
-              if (this.bytes[this.pos] === 0x0A) this.pos++;
-            } else if (n === 0x0A) {
-              // line continuation
-            } else if (n >= 0x30 && n <= 0x37) {
-              let oct = String.fromCharCode(n);
-              for (let k = 0; k < 2 && this.pos < this.len; k++) {
-                const d = this.bytes[this.pos];
-                if (d >= 0x30 && d <= 0x37) {
-                  oct += String.fromCharCode(d);
-                  this.pos++;
-                } else break;
-              }
-              out.push(parseInt(oct, 8) & 0xFF);
-            } else {
-              out.push(n);
-            }
-          } else if (b === 0x28) {
-            depth++;
-            out.push(b);
-          } else if (b === 0x29) {
-            depth--;
-            if (depth > 0) out.push(b);
-          } else {
-            out.push(b);
-          }
-        }
-        return { __pdfString: true, bytes: new Uint8Array(out) };
-      }
-
-      readHexString() {
-        this.pos++; // skip '<'
-        let hex = '';
-        while (this.pos < this.len) {
-          const b = this.bytes[this.pos++];
-          if (b === 0x3E) break; // '>'
-          if (!this.isWhitespace(b)) hex += String.fromCharCode(b);
-        }
-        if (hex.length % 2 === 1) hex += '0';
-        const out = new Uint8Array(hex.length / 2);
-        for (let i = 0; i < out.length; i++) {
-          out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
-        }
-        return { __pdfString: true, bytes: out };
-      }
-
-      readDict() {
-        this.pos += 2; // skip '<<'
-        const dict = {};
-        while (this.pos < this.len) {
-          this.skipWS();
-          if (this.pos + 1 < this.len && this.bytes[this.pos] === 0x3E && this.bytes[this.pos + 1] === 0x3E) {
-            this.pos += 2;
-            break;
-          }
-          if (this.bytes[this.pos] !== 0x2F) {
-            // recover from malformed dict
-            this.pos++;
-            continue;
-          }
-          const key = this.readName();
-          const val = this.readObject();
-          dict[key] = val;
-        }
-        return dict;
-      }
-
-      readArray() {
-        this.pos++; // skip '['
-        const arr = [];
-        while (this.pos < this.len) {
-          this.skipWS();
-          if (this.pos >= this.len || this.bytes[this.pos] === 0x5D) {
-            this.pos++;
-            break;
-          }
-          const val = this.readObject();
-          if (val !== undefined) arr.push(val);
-        }
-        return arr;
-      }
-
-      readWord() {
-        let w = '';
-        while (this.pos < this.len) {
-          const b = this.bytes[this.pos];
-          if (this.isWhitespace(b) || this.isDelimiter(b)) break;
-          w += String.fromCharCode(b);
-          this.pos++;
-        }
-        return w;
-      }
-
-      readObject() {
-        this.skipWS();
-        if (this.pos >= this.len) return undefined;
-        const b = this.bytes[this.pos];
-
-        if (b === 0x2F) return this.readName();
-        if (b === 0x28) return this.readLiteralString();
-        if (b === 0x5B) return this.readArray();
-        if (b === 0x3C) {
-          if (this.pos + 1 < this.len && this.bytes[this.pos + 1] === 0x3C) {
-            return this.readDict();
-          }
-          return this.readHexString();
-        }
-        if (b === 0x3E && this.pos + 1 < this.len && this.bytes[this.pos + 1] === 0x3E) {
-          return undefined;
-        }
-
-        const startPos = this.pos;
-        const word = this.readWord();
-        if (!word) {
-          this.pos++;
-          return undefined;
-        }
-        if (word === 'true') return true;
-        if (word === 'false') return false;
-        if (word === 'null') return null;
-
-        if (/^[+-]?(\d+\.?\d*|\.\d+)$/.test(word)) {
-          const num = Number(word);
-          // Check if indirect reference: N G R
-          if (Number.isInteger(num) && num >= 0) {
-            const saved = this.pos;
-            this.skipWS();
-            const genWord = this.readWord();
-            if (/^\d+$/.test(genWord)) {
-              this.skipWS();
-              const rWord = this.readWord();
-              if (rWord === 'R') {
-                return { __pdfRef: true, num, gen: Number(genWord) };
-              }
-            }
-            this.pos = saved;
-          }
-          return num;
-        }
-        return { __pdfKeyword: word, pos: startPos };
-      }
-    }
-
-    class PDFDocument {
-      constructor(bytes) {
-        this.bytes = bytes;
-        this.xref = new Map(); // objNum -> { type: 1|2, offset, objStmNum, index }
-        this.objCache = new Map();
-        this.objStmCache = new Map();
-        this.trailer = {};
-        this.scannedFallback = false;
-      }
-
-      async init() {
-        const startXref = this.findStartXref();
-        if (startXref >= 0) {
-          await this.parseXrefAt(startXref, new Set());
-        }
-        if (!this.trailer.Root || this.xref.size === 0) {
-          this.scanAllObjectsFallback();
-        }
-      }
-
-      findStartXref() {
-        const tailLen = Math.min(this.bytes.length, 4096);
-        const tail = bytesToLatin1(this.bytes, this.bytes.length - tailLen);
-        const idx = tail.lastIndexOf('startxref');
-        if (idx === -1) return -1;
-        const m = tail.slice(idx).match(/startxref\s+(\d+)/);
-        return m ? parseInt(m[1], 10) : -1;
-      }
-
-      async parseXrefAt(offset, visited) {
-        if (offset < 0 || offset >= this.bytes.length || visited.has(offset)) return;
-        visited.add(offset);
-
-        const reader = new PDFReader(this.bytes, offset);
-        reader.skipWS();
-        const peek = bytesToLatin1(this.bytes, reader.pos, Math.min(reader.pos + 16, this.bytes.length));
-
-        if (peek.startsWith('xref')) {
-          reader.pos += 4;
-          while (reader.pos < this.bytes.length) {
-            reader.skipWS();
-            const w = reader.readWord();
-            if (w === 'trailer') {
-              const tDict = reader.readObject();
-              if (tDict && typeof tDict === 'object') {
-                for (const k of Object.keys(tDict)) {
-                  if (this.trailer[k] === undefined) this.trailer[k] = tDict[k];
-                }
-                if (typeof tDict.XRefStm === 'number') {
-                  await this.parseXrefAt(tDict.XRefStm, visited);
-                }
-                if (typeof tDict.Prev === 'number') {
-                  await this.parseXrefAt(tDict.Prev, visited);
-                }
-              }
-              break;
-            }
-            const firstObj = parseInt(w, 10);
-            reader.skipWS();
-            const count = parseInt(reader.readWord(), 10);
-            if (Number.isNaN(firstObj) || Number.isNaN(count)) break;
-            for (let i = 0; i < count; i++) {
-              reader.skipWS();
-              const offStr = reader.readWord();
-              reader.skipWS();
-              const genStr = reader.readWord();
-              reader.skipWS();
-              const flag = reader.readWord();
-              const objNum = firstObj + i;
-              if (flag === 'n' && !this.xref.has(objNum)) {
-                this.xref.set(objNum, { type: 1, offset: parseInt(offStr, 10), gen: parseInt(genStr, 10) });
-              }
-            }
-          }
-        } else {
-          // Cross-Reference Stream (PDF 1.5+)
-          const obj = await this.readIndirectObjectAt(offset);
-          if (obj && obj.__pdfStream && obj.dict && obj.dict.Type === 'XRef') {
-            const d = obj.dict;
-            for (const k of Object.keys(d)) {
-              if (this.trailer[k] === undefined) this.trailer[k] = d[k];
-            }
-            const data = await this.decodeStream(obj);
-            const W = d.W || [1, 2, 1];
-            const size = Number(d.Size || 0);
-            const index = Array.isArray(d.Index) ? d.Index : [0, size];
-            const entrySize = W[0] + W[1] + W[2];
-            let p = 0;
-
-            const readUint = (len) => {
-              let v = 0;
-              for (let i = 0; i < len; i++) v = (v * 256) + (data[p++] || 0);
-              return v;
-            };
-
-            for (let idx = 0; idx < index.length; idx += 2) {
-              const startObj = Number(index[idx]);
-              const count = Number(index[idx + 1]);
-              for (let i = 0; i < count && p + entrySize <= data.length; i++) {
-                const type = W[0] === 0 ? 1 : readUint(W[0]);
-                const f2 = readUint(W[1]);
-                const f3 = readUint(W[2]);
-                const objNum = startObj + i;
-                if (!this.xref.has(objNum)) {
-                  if (type === 1) {
-                    this.xref.set(objNum, { type: 1, offset: f2, gen: f3 });
-                  } else if (type === 2) {
-                    this.xref.set(objNum, { type: 2, objStmNum: f2, index: f3 });
-                  }
-                }
-              }
-            }
-            if (typeof d.Prev === 'number') {
-              await this.parseXrefAt(d.Prev, visited);
-            }
-          }
-        }
-      }
-
-      scanAllObjectsFallback() {
-        if (this.scannedFallback) return;
-        this.scannedFallback = true;
-        const text = bytesToLatin1(this.bytes);
-        const re = /(?:^|[\r\n])(\d+)\s+(\d+)\s+obj\b/g;
-        let m;
-        while ((m = re.exec(text)) !== null) {
-          const objNum = parseInt(m[1], 10);
-          const off = m.index + (m[0][0] === '\r' || m[0][0] === '\n' ? 1 : 0);
-          if (!this.xref.has(objNum)) {
-            this.xref.set(objNum, { type: 1, offset: off, gen: parseInt(m[2], 10) });
-          }
-        }
-        if (!this.trailer.Root) {
-          const rootMatch = text.match(/\/Root\s+(\d+)\s+(\d+)\s+R/);
-          if (rootMatch) {
-            this.trailer.Root = { __pdfRef: true, num: parseInt(rootMatch[1], 10), gen: parseInt(rootMatch[2], 10) };
-          }
-        }
-      }
-
-      async readIndirectObjectAt(offset) {
-        const reader = new PDFReader(this.bytes, offset);
-        reader.skipWS();
-        const num = reader.readWord();
-        reader.skipWS();
-        const gen = reader.readWord();
-        reader.skipWS();
-        const kw = reader.readWord();
-        if (kw !== 'obj') return null;
-
-        const val = reader.readObject();
-        reader.skipWS();
-        const nextPos = reader.pos;
-        const nextKw = reader.readWord();
-        if (nextKw === 'stream' && val && typeof val === 'object') {
-          let streamStart = reader.pos;
-          if (this.bytes[streamStart] === 0x0D && this.bytes[streamStart + 1] === 0x0A) streamStart += 2;
-          else if (this.bytes[streamStart] === 0x0A || this.bytes[streamStart] === 0x0D) streamStart += 1;
-
-          let streamLen = -1;
-          if (typeof val.Length === 'number') {
-            streamLen = val.Length;
-          } else if (val.Length && val.Length.__pdfRef) {
-            const resolvedLen = await this.resolve(val.Length);
-            if (typeof resolvedLen === 'number') streamLen = resolvedLen;
-          }
-
-          let streamEnd = -1;
-          if (streamLen >= 0 && streamStart + streamLen <= this.bytes.length) {
-            streamEnd = streamStart + streamLen;
-          } else {
-            // Find 'endstream'
-            const needle = [0x65, 0x6E, 0x64, 0x73, 0x74, 0x72, 0x65, 0x61, 0x6D];
-            for (let i = streamStart; i < this.bytes.length - needle.length; i++) {
-              let ok = true;
-              for (let j = 0; j < needle.length; j++) {
-                if (this.bytes[i + j] !== needle[j]) { ok = false; break; }
-              }
-              if (ok) {
-                streamEnd = i;
-                while (streamEnd > streamStart && (this.bytes[streamEnd - 1] === 0x0A || this.bytes[streamEnd - 1] === 0x0D)) {
-                  streamEnd--;
-                }
-                break;
-              }
-            }
-          }
-          if (streamEnd < streamStart) streamEnd = streamStart;
-          return {
-            __pdfStream: true,
-            dict: val,
-            raw: this.bytes.subarray(streamStart, streamEnd),
-            objNum: parseInt(num, 10)
-          };
-        }
-        reader.pos = nextPos;
-        return val;
-      }
-
-      async getObject(objNum) {
-        if (this.objCache.has(objNum)) return this.objCache.get(objNum);
-        let entry = this.xref.get(objNum);
-        if (!entry && !this.scannedFallback) {
-          this.scanAllObjectsFallback();
-          entry = this.xref.get(objNum);
-        }
-        if (!entry) return null;
-
-        let result = null;
-        if (entry.type === 1) {
-          result = await this.readIndirectObjectAt(entry.offset);
-        } else if (entry.type === 2) {
-          result = await this.getObjectFromObjStm(entry.objStmNum, objNum);
-        }
-        this.objCache.set(objNum, result);
-        return result;
-      }
-
-      async getObjectFromObjStm(stmNum, targetObjNum) {
-        let stmMap = this.objStmCache.get(stmNum);
-        if (!stmMap) {
-          stmMap = new Map();
-          const stmObj = await this.getObject(stmNum);
-          if (stmObj && stmObj.__pdfStream && stmObj.dict) {
-            const decoded = await this.decodeStream(stmObj);
-            const n = Number(stmObj.dict.N || 0);
-            const first = Number(stmObj.dict.First || 0);
-            const headerReader = new PDFReader(decoded, 0);
-            const pairs = [];
-            for (let i = 0; i < n; i++) {
-              headerReader.skipWS();
-              const oNum = parseInt(headerReader.readWord(), 10);
-              headerReader.skipWS();
-              const oOff = parseInt(headerReader.readWord(), 10);
-              if (!Number.isNaN(oNum) && !Number.isNaN(oOff)) {
-                pairs.push([oNum, first + oOff]);
-              }
-            }
-            for (const [oNum, pos] of pairs) {
-              const r = new PDFReader(decoded, pos);
-              stmMap.set(oNum, r.readObject());
-            }
-          }
-          this.objStmCache.set(stmNum, stmMap);
-        }
-        return stmMap.get(targetObjNum) ?? null;
-      }
-
-      async resolve(val) {
-        let cur = val;
-        let guard = 0;
-        while (cur && cur.__pdfRef && guard < 12) {
-          cur = await this.getObject(cur.num);
-          guard++;
-        }
-        return cur;
-      }
-
-      async decodeStream(streamObj) {
-        if (!streamObj || !streamObj.__pdfStream) return new Uint8Array(0);
-        if (streamObj._decoded) return streamObj._decoded;
-        let data = streamObj.raw;
-        const filterVal = await this.resolve(streamObj.dict.Filter);
-        const parmsVal = await this.resolve(streamObj.dict.DecodeParms);
-        const filters = Array.isArray(filterVal) ? filterVal : (filterVal ? [filterVal] : []);
-        const parmsList = Array.isArray(parmsVal) ? parmsVal : [parmsVal];
-
-        for (let i = 0; i < filters.length; i++) {
-          const f = filters[i];
-          const p = await this.resolve(parmsList[i]);
-          if (f === 'FlateDecode' || f === 'Fl') {
-            data = await inflateBytes(data);
-            if (p) data = applyPredictor(data, p);
-          } else if (f === 'ASCIIHexDecode' || f === 'AHx') {
-            data = decodeASCIIHex(data);
-          } else if (f === 'ASCII85Decode' || f === 'A85') {
-            data = decodeASCII85(data);
-          }
-        }
-        streamObj._decoded = data;
-        return data;
-      }
-
-      async getPages() {
-        const root = await this.resolve(this.trailer.Root);
-        if (!root || !root.Pages) {
-          throw new Error('無法讀取 PDF 目錄結構（檔案可能已加密或損毀）');
-        }
-        if (this.trailer.Encrypt) {
-          throw new Error('此 PDF 檔案已加密或受密碼保護，目前不支援直接轉換加密的 PDF');
-        }
-        const pages = [];
-        const walk = async (nodeRef, inheritedResources) => {
-          const node = await this.resolve(nodeRef);
-          if (!node || typeof node !== 'object') return;
-          const res = node.Resources ? await this.resolve(node.Resources) : inheritedResources;
-          if (node.Type === 'Page') {
-            pages.push({ pageDict: node, resources: res || {} });
-          } else if (Array.isArray(node.Kids)) {
-            for (const kid of node.Kids) {
-              await walk(kid, res);
-            }
-          }
-        };
-        await walk(root.Pages, {});
-        return pages;
-      }
-    }
-
-    // Parse ToUnicode CMap stream
-    function parseCMap(text) {
-      const map = new Map(); // hexKey (uppercase) -> string
-      const codeLengths = new Set();
-
-      // codespacerange
-      const csBlocks = text.match(/begincodespacerange[\s\S]*?endcodespacerange/g) || [];
-      for (const blk of csBlocks) {
-        const pairs = blk.match(/<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>/g) || [];
-        for (const p of pairs) {
-          const m = p.match(/<([0-9A-Fa-f]+)>/);
-          if (m) codeLengths.add(Math.ceil(m[1].length / 2));
-        }
-      }
-
-      // bfchar
-      const bfCharBlocks = text.match(/beginbfchar[\s\S]*?endbfchar/g) || [];
-      for (const blk of bfCharBlocks) {
-        const re = /<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>/g;
-        let m;
-        while ((m = re.exec(blk)) !== null) {
-          const src = m[1].toUpperCase();
-          codeLengths.add(Math.ceil(src.length / 2));
-          map.set(src, decodeHexToUTF16BE(m[2]));
-        }
-      }
-
-      // bfrange
-      const bfRangeBlocks = text.match(/beginbfrange[\s\S]*?endbfrange/g) || [];
-      for (const blk of bfRangeBlocks) {
-        // Format 1: <start> <end> <dstStart>
-        const re1 = /<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>/g;
-        let m;
-        while ((m = re1.exec(blk)) !== null) {
-          const hexLen = m[1].length;
-          codeLengths.add(Math.ceil(hexLen / 2));
-          const start = parseInt(m[1], 16);
-          const end = parseInt(m[2], 16);
-          const dstHex = m[3];
-          const count = Math.min(end - start + 1, 65536);
-          if (dstHex.length <= 4) {
-            const dstBase = parseInt(dstHex, 16);
-            for (let i = 0; i < count; i++) {
-              const k = (start + i).toString(16).toUpperCase().padStart(hexLen, '0');
-              map.set(k, String.fromCharCode(dstBase + i));
-            }
-          } else {
-            const prefix = dstHex.slice(0, -4);
-            const lastBase = parseInt(dstHex.slice(-4), 16);
-            for (let i = 0; i < count; i++) {
-              const k = (start + i).toString(16).toUpperCase().padStart(hexLen, '0');
-              const combined = prefix + (lastBase + i).toString(16).padStart(4, '0');
-              map.set(k, decodeHexToUTF16BE(combined));
-            }
-          }
-        }
-        // Format 2: <start> <end> [<dst1> <dst2> ...]
-        const re2 = /<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>\s*\[([\s\S]*?)\]/g;
-        while ((m = re2.exec(blk)) !== null) {
-          const hexLen = m[1].length;
-          codeLengths.add(Math.ceil(hexLen / 2));
-          const start = parseInt(m[1], 16);
-          const items = m[3].match(/<([0-9A-Fa-f]+)>/g) || [];
-          for (let i = 0; i < items.length; i++) {
-            const k = (start + i).toString(16).toUpperCase().padStart(hexLen, '0');
-            const dst = items[i].slice(1, -1);
-            map.set(k, decodeHexToUTF16BE(dst));
-          }
-        }
-      }
-
-      const lengths = Array.from(codeLengths).sort((a, b) => b - a);
-      return { map, lengths: lengths.length ? lengths : [2, 1] };
-    }
-
-    async function loadFontsForResources(pdf, resources) {
-      const fonts = {};
-      if (!resources || !resources.Font) return fonts;
-      const fontDict = await pdf.resolve(resources.Font);
-      if (!fontDict || typeof fontDict !== 'object') return fonts;
-
-      for (const [fontKey, fontRef] of Object.entries(fontDict)) {
-        const fObj = await pdf.resolve(fontRef);
-        if (!fObj || typeof fObj !== 'object') continue;
-        const baseFont = String(fObj.BaseFont || '');
-        const subtype = String(fObj.Subtype || '');
-        const isBold = /bold|black|heavy|demi|semibold|medium/i.test(baseFont);
-        const isItalic = /italic|oblique/i.test(baseFont);
-
-        let cmap = null;
-        if (fObj.ToUnicode) {
-          const tuStream = await pdf.resolve(fObj.ToUnicode);
-          if (tuStream && tuStream.__pdfStream) {
-            const decoded = await pdf.decodeStream(tuStream);
-            cmap = parseCMap(bytesToLatin1(decoded));
-          }
-        }
-
-        let differences = null;
-        const enc = await pdf.resolve(fObj.Encoding);
-        let isIdentity = enc === 'Identity-H' || enc === 'Identity-V' || subtype === 'Type0';
-        if (enc && typeof enc === 'object' && Array.isArray(enc.Differences)) {
-          differences = new Map();
-          let code = 0;
-          for (const item of enc.Differences) {
-            if (typeof item === 'number') {
-              code = item;
-            } else if (typeof item === 'string') {
-              const ch = GLYPH_MAP[item] || (item.length === 1 ? item : (
-                /^uni([0-9A-Fa-f]{4})$/.test(item) ? String.fromCharCode(parseInt(item.slice(3), 16)) : null
-              ));
-              if (ch) differences.set(code, ch);
-              code++;
-            }
-          }
-        }
-
-        fonts[fontKey] = { baseFont, subtype, isBold, isItalic, cmap, differences, isIdentity };
-      }
-      return fonts;
-    }
-
-    function decodePDFTextBytes(bytes, font) {
-      if (!bytes || bytes.length === 0) return '';
-
-      // UTF-16BE BOM
-      if (bytes.length >= 2 && bytes[0] === 0xFE && bytes[1] === 0xFF) {
-        let out = '';
-        for (let i = 2; i + 1 < bytes.length; i += 2) {
-          out += String.fromCharCode((bytes[i] << 8) | bytes[i + 1]);
-        }
-        return out;
-      }
-
-      if (font && font.cmap && font.cmap.map.size > 0) {
-        const { map, lengths } = font.cmap;
-        let out = '';
-        let i = 0;
-        while (i < bytes.length) {
-          let matched = false;
-          for (const byteLen of lengths) {
-            if (i + byteLen <= bytes.length) {
-              let hex = '';
-              for (let k = 0; k < byteLen; k++) {
-                hex += bytes[i + k].toString(16).toUpperCase().padStart(2, '0');
-              }
-              if (map.has(hex)) {
-                out += map.get(hex);
-                i += byteLen;
-                matched = true;
-                break;
-              }
-            }
-          }
-          if (!matched) {
-            const b = bytes[i++];
-            if (b >= 0x20 && b <= 0x7E) out += String.fromCharCode(b);
-          }
-        }
-        return out;
-      }
-
-      if (font && font.differences) {
-        let out = '';
-        for (let i = 0; i < bytes.length; i++) {
-          const b = bytes[i];
-          if (font.differences.has(b)) out += font.differences.get(b);
-          else out += String.fromCharCode(WIN_ANSI_EXTRA[b] !== undefined ? WIN_ANSI_EXTRA[b] : b);
-        }
-        return out;
-      }
-
-      return decodeWinAnsi(bytes);
-    }
-
-    function multiplyMatrix(m1, m2) {
-      return [
-        m1[0] * m2[0] + m1[1] * m2[2],
-        m1[0] * m2[1] + m1[1] * m2[3],
-        m1[2] * m2[0] + m1[3] * m2[2],
-        m1[2] * m2[1] + m1[3] * m2[3],
-        m1[4] * m2[0] + m1[5] * m2[2] + m2[4],
-        m1[4] * m2[1] + m1[5] * m2[3] + m2[5]
-      ];
-    }
-
-    // Content stream interpreter
-    async function extractRunsFromStream(pdf, streamBytes, resources, parentCtm = [1, 0, 0, 1, 0, 0], depth = 0) {
-      if (depth > 5) return [];
-      const fonts = await loadFontsForResources(pdf, resources);
-      const xObjects = resources && resources.XObject ? await pdf.resolve(resources.XObject) : null;
-
-      const reader = new PDFReader(streamBytes, 0);
-      const operands = [];
-      const runs = [];
-
-      const stateStack = [];
-      let ctm = parentCtm.slice();
-      let tm = [1, 0, 0, 1, 0, 0];
-      let tlm = [1, 0, 0, 1, 0, 0];
-      let curFont = null;
-      let fontSize = 12;
-      let leading = 0;
-      let hScale = 1;
-      let inText = false;
-
-      const emitText = (text) => {
-        if (!text) return;
-        const m = multiplyMatrix(tm, ctm);
-        const effSize = Math.max(4, Math.hypot(m[0], m[1]) * fontSize || fontSize);
-        runs.push({
-          text,
-          x: m[4],
-          y: m[5],
-          fontSize: effSize,
-          isBold: Boolean(curFont && curFont.isBold),
-          isItalic: Boolean(curFont && curFont.isItalic)
-        });
-        // Advance approximate text matrix X so subsequent Tj on same line has accurate X
-        let advance = 0;
-        for (let i = 0; i < text.length; i++) {
-          const cp = text.charCodeAt(i);
-          const isWide = cp > 0x2E7F;
-          advance += (isWide ? 1.0 : 0.52) * fontSize * hScale;
-        }
-        tm = multiplyMatrix([1, 0, 0, 1, advance, 0], tm);
-      };
-
-      while (reader.pos < reader.len) {
-        reader.skipWS();
-        if (reader.pos >= reader.len) break;
-        const tok = reader.readObject();
-        if (tok === undefined) continue;
-
-        if (tok && tok.__pdfKeyword) {
-          const op = tok.__pdfKeyword;
-          switch (op) {
-            case 'q':
-              stateStack.push({ ctm: ctm.slice(), fontSize, leading, hScale, curFont });
-              break;
-            case 'Q':
-              if (stateStack.length) {
-                const s = stateStack.pop();
-                ctm = s.ctm;
-                fontSize = s.fontSize;
-                leading = s.leading;
-                hScale = s.hScale;
-                curFont = s.curFont;
-              }
-              break;
-            case 'cm':
-              if (operands.length >= 6) {
-                const m = operands.slice(-6).map(Number);
-                ctm = multiplyMatrix(m, ctm);
-              }
-              break;
-            case 'BT':
-              inText = true;
-              tm = [1, 0, 0, 1, 0, 0];
-              tlm = [1, 0, 0, 1, 0, 0];
-              break;
-            case 'ET':
-              inText = false;
-              break;
-            case 'Tf':
-              if (operands.length >= 2) {
-                const sz = Number(operands[operands.length - 1]);
-                const fName = operands[operands.length - 2];
-                if (!Number.isNaN(sz) && sz > 0) fontSize = sz;
-                if (typeof fName === 'string') curFont = fonts[fName] || null;
-              }
-              break;
-            case 'TL':
-              if (operands.length >= 1) leading = Number(operands[operands.length - 1]) || 0;
-              break;
-            case 'Tz':
-              if (operands.length >= 1) hScale = (Number(operands[operands.length - 1]) || 100) / 100;
-              break;
-            case 'Td':
-              if (operands.length >= 2) {
-                const tx = Number(operands[operands.length - 2]) || 0;
-                const ty = Number(operands[operands.length - 1]) || 0;
-                tlm = multiplyMatrix([1, 0, 0, 1, tx, ty], tlm);
-                tm = tlm.slice();
-              }
-              break;
-            case 'TD':
-              if (operands.length >= 2) {
-                const tx = Number(operands[operands.length - 2]) || 0;
-                const ty = Number(operands[operands.length - 1]) || 0;
-                leading = -ty;
-                tlm = multiplyMatrix([1, 0, 0, 1, tx, ty], tlm);
-                tm = tlm.slice();
-              }
-              break;
-            case 'Tm':
-              if (operands.length >= 6) {
-                const m = operands.slice(-6).map(Number);
-                tm = m.slice();
-                tlm = m.slice();
-              }
-              break;
-            case 'T*':
-              tlm = multiplyMatrix([1, 0, 0, 1, 0, -leading], tlm);
-              tm = tlm.slice();
-              break;
-            case 'Tj':
-              if (inText && operands.length >= 1) {
-                const sObj = operands[operands.length - 1];
-                if (sObj && sObj.__pdfString) {
-                  emitText(decodePDFTextBytes(sObj.bytes, curFont));
-                }
-              }
-              break;
-            case "'":
-              if (inText && operands.length >= 1) {
-                tlm = multiplyMatrix([1, 0, 0, 1, 0, -leading], tlm);
-                tm = tlm.slice();
-                const sObj = operands[operands.length - 1];
-                if (sObj && sObj.__pdfString) {
-                  emitText(decodePDFTextBytes(sObj.bytes, curFont));
-                }
-              }
-              break;
-            case '"':
-              if (inText && operands.length >= 3) {
-                tlm = multiplyMatrix([1, 0, 0, 1, 0, -leading], tlm);
-                tm = tlm.slice();
-                const sObj = operands[operands.length - 1];
-                if (sObj && sObj.__pdfString) {
-                  emitText(decodePDFTextBytes(sObj.bytes, curFont));
-                }
-              }
-              break;
-            case 'TJ':
-              if (inText && operands.length >= 1) {
-                const arr = operands[operands.length - 1];
-                if (Array.isArray(arr)) {
-                  let combined = '';
-                  for (const item of arr) {
-                    if (item && item.__pdfString) {
-                      combined += decodePDFTextBytes(item.bytes, curFont);
-                    } else if (typeof item === 'number' && item < -160) {
-                      if (combined && !combined.endsWith(' ')) {
-                        const lastCp = combined.charCodeAt(combined.length - 1);
-                        if (lastCp < 0x2E80) combined += ' ';
-                      }
-                    }
-                  }
-                  if (combined) emitText(combined);
-                }
-              }
-              break;
-            case 'Do':
-              if (operands.length >= 1 && xObjects) {
-                const xName = operands[operands.length - 1];
-                if (typeof xName === 'string' && xObjects[xName]) {
-                  const xObj = await pdf.resolve(xObjects[xName]);
-                  if (xObj && xObj.__pdfStream && xObj.dict && xObj.dict.Subtype === 'Form') {
-                    const formData = await pdf.decodeStream(xObj);
-                    const formRes = xObj.dict.Resources ? await pdf.resolve(xObj.dict.Resources) : resources;
-                    const formMatrix = Array.isArray(xObj.dict.Matrix) ? xObj.dict.Matrix.map(Number) : [1, 0, 0, 1, 0, 0];
-                    const subRuns = await extractRunsFromStream(pdf, formData, formRes, multiplyMatrix(formMatrix, ctm), depth + 1);
-                    for (const r of subRuns) runs.push(r);
-                  }
-                }
-              }
-              break;
-            case 'BI':
-              // Skip inline image data until EI
-              while (reader.pos + 2 < reader.len) {
-                if (reader.bytes[reader.pos] === 0x45 && reader.bytes[reader.pos + 1] === 0x49 &&
-                    reader.isWhitespace(reader.bytes[reader.pos + 2])) {
-                  reader.pos += 2;
-                  break;
-                }
-                reader.pos++;
-              }
-              break;
-          }
-          operands.length = 0;
-        } else {
-          operands.push(tok);
-        }
-      }
-      return runs;
-    }
-
-    // Reconstruct structured pages & paragraphs from positioned text runs
     function isCJK(ch) {
       if (!ch) return false;
       const c = ch.charCodeAt(0);
       return (c >= 0x3000 && c <= 0x9FFF) || (c >= 0xF900 && c <= 0xFAFF) || (c >= 0xFF00 && c <= 0xFFEF);
     }
 
-    function buildStructuredDocument(rawPages, options) {
-      // Compute median body font size across all runs
-      const allSizes = [];
-      for (const runs of rawPages) {
-        for (const r of runs) {
-          if (r.text.trim()) allSizes.push(Math.round(r.fontSize * 2) / 2);
-        }
+    function validateModelId(model) {
+      if (!model || !/^[a-zA-Z0-9._:/-]{1,120}$/.test(model)) {
+        throw new Error("模型名稱格式不合法，僅允許英數字與 . _ : / - 符號。");
       }
-      allSizes.sort((a, b) => a - b);
-      const bodySize = allSizes.length ? allSizes[Math.floor(allSizes.length * 0.5)] : 12;
-
-      const structuredPages = [];
-
-      for (let pIdx = 0; pIdx < rawPages.length; pIdx++) {
-        const runs = rawPages[pIdx].filter(r => r.text && r.text.length > 0);
-        if (runs.length === 0) {
-          structuredPages.push({ pageNumber: pIdx + 1, blocks: [] });
-          continue;
-        }
-
-        // Group runs into visual lines by Y coordinate
-        runs.sort((a, b) => b.y - a.y || a.x - b.x);
-        const lines = [];
-        for (const run of runs) {
-          let placed = false;
-          for (let i = lines.length - 1; i >= Math.max(0, lines.length - 5); i--) {
-            const line = lines[i];
-            const tol = Math.max(line.fontSize, run.fontSize) * 0.45;
-            if (Math.abs(line.y - run.y) <= tol) {
-              line.runs.push(run);
-              line.y = (line.y * (line.runs.length - 1) + run.y) / line.runs.length;
-              placed = true;
-              break;
-            }
-          }
-          if (!placed) {
-            lines.push({ y: run.y, fontSize: run.fontSize, runs: [run] });
-          }
-        }
-
-        lines.sort((a, b) => b.y - a.y);
-
-        // Assemble text per line
-        const parsedLines = [];
-        for (const line of lines) {
-          line.runs.sort((a, b) => a.x - b.x);
-          let text = '';
-          let prevEndX = null;
-          let boldChars = 0;
-          let totalChars = 0;
-          let maxFont = 0;
-
-          for (const r of line.runs) {
-            const t = r.text;
-            if (!t) continue;
-            if (prevEndX !== null) {
-              const gap = r.x - prevEndX;
-              const lastCh = text[text.length - 1];
-              const nextCh = t[0];
-              const needsSpace = gap > r.fontSize * 0.25 && lastCh !== ' ' && nextCh !== ' ' && !(isCJK(lastCh) && isCJK(nextCh));
-              if (needsSpace) text += ' ';
-            }
-            text += t;
-            const trimmedLen = t.trim().length;
-            totalChars += trimmedLen;
-            if (r.isBold) boldChars += trimmedLen;
-            if (r.fontSize > maxFont) maxFont = r.fontSize;
-
-            let estW = 0;
-            for (let k = 0; k < t.length; k++) {
-              estW += (isCJK(t[k]) ? 1.0 : 0.52) * r.fontSize;
-            }
-            prevEndX = r.x + estW;
-          }
-
-          const cleaned = text.replace(/\s+/g, ' ').trim();
-          if (!cleaned) continue;
-
-          const isBold = totalChars > 0 && boldChars / totalChars >= 0.7;
-          let type = 'paragraph';
-          if (options.detectHeadings && cleaned.length <= 120) {
-            if (maxFont >= bodySize * 1.55) type = 'h1';
-            else if (maxFont >= bodySize * 1.3) type = 'h2';
-            else if (maxFont >= bodySize * 1.15 || (isBold && maxFont >= bodySize * 1.05 && cleaned.length <= 60)) type = 'h3';
-          }
-
-          parsedLines.push({
-            y: line.y,
-            x: line.runs[0].x,
-            fontSize: maxFont || bodySize,
-            isBold,
-            type,
-            text: cleaned
-          });
-        }
-
-        // Merge lines into paragraphs
-        const blocks = [];
-        const listPrefixRe = /^([•●◦▪▫\-–—\*]|\d+[\.\)、]|[（(]\d+[）)]|[一二三四五六七八九十]+[、\.])\s*/;
-
-        for (let i = 0; i < parsedLines.length; i++) {
-          const cur = parsedLines[i];
-          if (!options.mergeLines || blocks.length === 0) {
-            blocks.push({ type: cur.type, text: cur.text, isBold: cur.isBold, _lastY: cur.y, _fontSize: cur.fontSize });
-            continue;
-          }
-          const prev = blocks[blocks.length - 1];
-          const yGap = prev._lastY - cur.y;
-          const normalLineStep = Math.max(prev._fontSize, cur.fontSize) * 1.65;
-          const startsList = listPrefixRe.test(cur.text);
-          const sameKind = prev.type === 'paragraph' && cur.type === 'paragraph';
-          const prevEndedSentence = /[。！？!?\.\:：]$/.test(prev.text) && prev.text.length < 36;
-
-          if (sameKind && yGap > 0 && yGap <= normalLineStep && !startsList && !prevEndedSentence) {
-            const joiner = (isCJK(prev.text[prev.text.length - 1]) || isCJK(cur.text[0])) ? '' : ' ';
-            prev.text = prev.text + joiner + cur.text;
-            prev._lastY = cur.y;
-          } else {
-            blocks.push({ type: cur.type, text: cur.text, isBold: cur.isBold, _lastY: cur.y, _fontSize: cur.fontSize });
-          }
-        }
-
-        structuredPages.push({
-          pageNumber: pIdx + 1,
-          blocks: blocks.map(({ type, text, isBold }) => ({ type, text, isBold }))
-        });
-      }
-
-      return structuredPages;
+      return model;
     }
 
     const AI_PROVIDERS = {
@@ -2187,8 +951,8 @@
         hint: "提示：可至 Google AI Studio (aistudio.google.com) 取得 Gemini API Key。推薦使用最新 Gemini 4 Hydrogen / Neon / Carbon，或點右上角「同步最新模型」抓取帳號可用清單。",
         models: [
           { id: "gemini-4-hydrogen", name: "Gemini 4 Hydrogen（推薦・快速高精準）" },
-          { id: "gemini-4-neon", name: "Gemini 4 Neon（旗艦平衡）" },
-          { id: "gemini-4-carbon", name: "Gemini 4 Carbon（最強推論・複雜版面）" },
+          { id: "gemini-4-neon", name: "Gemini 4 Neon（旗艦平衡・需付費帳單）" },
+          { id: "gemini-4-carbon", name: "Gemini 4 Carbon（最強推論・需付費帳單）" },
           { id: "gemini-3.8-flash", name: "Gemini 3.8 Flash（高效能主力）" },
           { id: "gemini-3.6-flash", name: "Gemini 3.6 Flash（穩定快速）" },
           { id: "gemini-3.5-flash-lite", name: "Gemini 3.5 Flash-Lite（極速經濟）" },
@@ -2517,10 +1281,10 @@
 
     async function callAIVisionAPI(provider, model, apiKey, base64Jpeg, signal) {
       if (!apiKey) throw new Error("請先輸入 " + (AI_PROVIDERS[provider]?.label || provider) + " 的 API Key。");
-      if (!model) throw new Error("請選擇或輸入有效的 AI 模型名稱。");
+      validateModelId(model);
 
       if (provider === "gemini") {
-        const url = "https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":generateContent?key=" + encodeURIComponent(apiKey);
+        const url = "https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":generateContent";
         const buildGeminiBody = (includeThinking) => {
           const genCfg = {
             temperature: 0.1,
@@ -2565,10 +1329,11 @@
           });
         };
 
-        let resp = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: buildGeminiBody(true), signal });
+        const geminiHeaders = { "Content-Type": "application/json", "x-goog-api-key": apiKey };
+        let resp = await fetch(url, { method: "POST", headers: geminiHeaders, body: buildGeminiBody(true), signal });
         let json = await resp.json().catch(() => ({}));
         if (!resp.ok && resp.status === 400 && /thinking/i.test(String(json?.error?.message || ""))) {
-          resp = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: buildGeminiBody(false), signal });
+          resp = await fetch(url, { method: "POST", headers: geminiHeaders, body: buildGeminiBody(false), signal });
           json = await resp.json().catch(() => ({}));
         }
         if (!resp.ok) {
@@ -2587,7 +1352,7 @@
           "Authorization": "Bearer " + apiKey
         };
         if (provider === "openrouter") {
-          headers["HTTP-Referer"] = window.location.href;
+          headers["HTTP-Referer"] = window.location.origin;
           headers["X-Title"] = "PDF to Word AI Converter";
         }
         const body = {
@@ -2650,7 +1415,7 @@
     async function fetchLiveModels(provider, apiKey) {
       if (!apiKey && provider !== "openrouter") throw new Error("請先輸入 API Key 再同步可用模型清單");
       if (provider === "gemini") {
-        const resp = await fetch("https://generativelanguage.googleapis.com/v1beta/models?key=" + encodeURIComponent(apiKey));
+        const resp = await fetch("https://generativelanguage.googleapis.com/v1beta/models", { headers: { "x-goog-api-key": apiKey } });
         const json = await resp.json().catch(() => ({}));
         if (!resp.ok) throw new Error(json?.error?.message || ("HTTP " + resp.status));
         return (json.models || [])
@@ -2700,13 +1465,13 @@
 
     async function testAIConnection(provider, model, apiKey) {
       if (!apiKey) throw new Error("請先輸入 API Key");
-      if (!model) throw new Error("請先選擇模型");
+      validateModelId(model);
 
       if (provider === "gemini") {
-        const url = "https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":generateContent?key=" + encodeURIComponent(apiKey);
+        const url = "https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":generateContent";
         const resp = await fetch(url, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
           body: JSON.stringify({ contents: [{ parts: [{ text: "Reply OK" }] }] })
         });
         const json = await resp.json().catch(() => ({}));
@@ -2718,7 +1483,7 @@
           ? "https://api.openai.com/v1/chat/completions"
           : "https://openrouter.ai/api/v1/chat/completions";
         const headers = { "Content-Type": "application/json", "Authorization": "Bearer " + apiKey };
-        if (provider === "openrouter") headers["HTTP-Referer"] = window.location.href;
+        if (provider === "openrouter") headers["HTTP-Referer"] = window.location.origin;
         const resp = await fetch(url, {
           method: "POST",
           headers,
@@ -3333,8 +2098,6 @@
     const statParagraphs = document.getElementById("stat-paragraphs");
     const statChars = document.getElementById("stat-chars");
 
-    const optMergeLines = document.getElementById("opt-merge-lines");
-    const optDetectHeadings = document.getElementById("opt-detect-headings");
     const optPageBreaks = document.getElementById("opt-page-breaks");
     const optFont = document.getElementById("opt-font");
     const optMode = document.getElementById("opt-mode");
@@ -3344,6 +2107,7 @@
     const aiCustomModelWrap = document.getElementById("ai-custom-model-wrap");
     const aiCustomModelEl = document.getElementById("ai-custom-model");
     const aiApiKeyEl = document.getElementById("ai-apikey");
+    const aiRememberKeyEl = document.getElementById("ai-remember-key");
     const aiHintText = document.getElementById("ai-hint-text");
     const btnToggleKey = document.getElementById("btn-toggle-key");
     const btnClearKey = document.getElementById("btn-clear-key");
@@ -3365,8 +2129,10 @@
       }
       aiHintText.textContent = cfg.hint;
       try {
-        const savedKey = localStorage.getItem("pdf2word_apikey_" + provider) || "";
-        aiApiKeyEl.value = savedKey;
+        const persistKey = localStorage.getItem("pdf2word_apikey_" + provider) || "";
+        const sessKey = sessionStorage.getItem("pdf2word_apikey_" + provider) || "";
+        aiRememberKeyEl.checked = Boolean(persistKey);
+        aiApiKeyEl.value = persistKey || sessKey;
         const savedModel = localStorage.getItem("pdf2word_model_" + provider);
         if (savedModel && cfg.models.some(m => m.id === savedModel)) {
           aiModelEl.value = savedModel;
@@ -3383,9 +2149,20 @@
       aiCustomModelWrap.classList.toggle("hidden", aiModelEl.value !== "__custom__");
       try { localStorage.setItem("pdf2word_model_" + aiProviderEl.value, aiModelEl.value); } catch (_) {}
     });
-    aiApiKeyEl.addEventListener("input", () => {
-      try { localStorage.setItem("pdf2word_apikey_" + aiProviderEl.value, aiApiKeyEl.value.trim()); } catch (_) {}
-    });
+    function saveApiKeySecure() {
+      const k = aiApiKeyEl.value.trim();
+      const storageKey = "pdf2word_apikey_" + aiProviderEl.value;
+      try {
+        sessionStorage.setItem(storageKey, k);
+        if (aiRememberKeyEl.checked && k) {
+          localStorage.setItem(storageKey, k);
+        } else {
+          localStorage.removeItem(storageKey);
+        }
+      } catch (_) {}
+    }
+    aiApiKeyEl.addEventListener("input", saveApiKeySecure);
+    aiRememberKeyEl.addEventListener("change", saveApiKeySecure);
     btnToggleKey.addEventListener("click", () => {
       const isPwd = aiApiKeyEl.type === "password";
       aiApiKeyEl.type = isPwd ? "text" : "password";
@@ -3393,7 +2170,7 @@
     });
     btnClearKey.addEventListener("click", () => {
       aiApiKeyEl.value = "";
-      try { localStorage.removeItem("pdf2word_apikey_" + aiProviderEl.value); } catch (_) {}
+      try { localStorage.removeItem("pdf2word_apikey_" + aiProviderEl.value); sessionStorage.removeItem("pdf2word_apikey_" + aiProviderEl.value); } catch (_) {}
       statusText.textContent = "已清除此平台的本機 API Key";
     });
     btnFetchModels.addEventListener("click", async () => {
@@ -3475,6 +2252,10 @@
       if (!file) return;
       if (!file.name.toLowerCase().endsWith(".pdf") && file.type !== "application/pdf") {
         showAlert("error", "請上傳副檔名為 .pdf 的檔案。");
+        return;
+      }
+      if (file.size > 50 * 1024 * 1024) {
+        showAlert("error", "檔案大小超過 50 MB 上限，請壓縮或拆分後再上傳。");
         return;
       }
       selectedFile = file;
@@ -3631,29 +2412,32 @@
       return { totalBlocks, totalChars };
     }
 
+    function renderCleanBgCanvas(page) {
+      if (!page || !page.origCanvas || !page.renderScale) return null;
+      const scale = page.renderScale;
+      const c = document.createElement("canvas");
+      c.width = page.origCanvas.width;
+      c.height = page.origCanvas.height;
+      const ctx = c.getContext("2d", { willReadFrequently: true });
+      ctx.drawImage(page.origCanvas, 0, 0);
+      for (const box of (page.textBoxes || [])) {
+        if (box.coverBg === false) continue;
+        const x0 = Math.max(0, box.xPt * scale);
+        const y0 = Math.max(0, box.yPt * scale);
+        const x1 = Math.min(c.width, (box.xPt + box.wPt) * scale);
+        const y1 = Math.min(c.height, (box.yPt + box.hPt) * scale);
+        const col = sampleBoxColors(ctx, x0, y0, x1, y1, c.width, c.height);
+        ctx.fillStyle = col.bgCss;
+        ctx.fillRect(Math.max(0, x0 - 2), Math.max(0, y0 - 1.5), (x1 - x0) + 4, Math.max(1, (y1 - y0) + 3));
+      }
+      return c;
+    }
+
     async function rebuildCleanBackgrounds(pages) {
       if (typeof document === "undefined") return;
       for (const page of pages) {
-        if (!page.origCanvas || !page.renderScale) continue;
-        const scale = page.renderScale;
-        const c = document.createElement("canvas");
-        c.width = page.origCanvas.width;
-        c.height = page.origCanvas.height;
-        const ctx = c.getContext("2d", { willReadFrequently: true });
-        ctx.drawImage(page.origCanvas, 0, 0);
-
-        const boxes = page.textBoxes || [];
-        for (const box of boxes) {
-          if (box.coverBg === false) continue;
-          const x0 = Math.max(0, box.xPt * scale);
-          const y0 = Math.max(0, box.yPt * scale);
-          const x1 = Math.min(c.width, (box.xPt + box.wPt) * scale);
-          const y1 = Math.min(c.height, (box.yPt + box.hPt) * scale);
-          const col = sampleBoxColors(ctx, x0, y0, x1, y1, c.width, c.height);
-          ctx.fillStyle = col.bgCss;
-          ctx.fillRect(Math.max(0, x0 - 2), Math.max(0, y0 - 1.5), (x1 - x0) + 4, Math.max(1, (y1 - y0) + 3));
-        }
-
+        const c = renderCleanBgCanvas(page);
+        if (!c) continue;
         const blob = await new Promise(resolve => c.toBlob(resolve, "image/jpeg", 0.88));
         if (blob) {
           page.image = {
@@ -3680,7 +2464,7 @@
       const blob = new Blob([docxBytes], {
         type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
       });
-      const baseName = selectedFile.name.replace(/\.pdf$/i, "") || "converted";
+      const baseName = (selectedFile.name.replace(/\.pdf$/i, "").replace(/[\\/:*?"<>|\x00-\x1F]/g, "_").trim()) || "converted";
       const fileName = baseName + ".docx";
 
       const url = URL.createObjectURL(blob);
@@ -3801,8 +2585,6 @@
             aiModel: getSelectedModelId(),
             aiApiKey: aiApiKeyEl.value.trim(),
             signal: currentAbortController.signal,
-            mergeLines: optMergeLines.checked,
-            detectHeadings: optDetectHeadings.checked
           },
           (pct, msg) => {
             progressBar.style.width = pct + "%";
@@ -3937,23 +2719,8 @@
     tabList.addEventListener("click", () => setActiveTab("list"));
 
     function refreshRightBgLive(page) {
-      if (!page || !page.origCanvas || !page.renderScale) return;
-      const scale = page.renderScale;
-      const c = document.createElement("canvas");
-      c.width = page.origCanvas.width;
-      c.height = page.origCanvas.height;
-      const ctx = c.getContext("2d", { willReadFrequently: true });
-      ctx.drawImage(page.origCanvas, 0, 0);
-      for (const box of (page.textBoxes || [])) {
-        if (box.coverBg === false) continue;
-        const x0 = Math.max(0, box.xPt * scale);
-        const y0 = Math.max(0, box.yPt * scale);
-        const x1 = Math.min(c.width, (box.xPt + box.wPt) * scale);
-        const y1 = Math.min(c.height, (box.yPt + box.hPt) * scale);
-        const col = sampleBoxColors(ctx, x0, y0, x1, y1, c.width, c.height);
-        ctx.fillStyle = col.bgCss;
-        ctx.fillRect(Math.max(0, x0 - 2), Math.max(0, y0 - 1.5), (x1 - x0) + 4, Math.max(1, (y1 - y0) + 3));
-      }
+      const c = renderCleanBgCanvas(page);
+      if (!c) return;
       const url = c.toDataURL("image/jpeg", 0.72);
       if (page.image) page.image.dataUrl = url;
       const bgImg = stageRight.querySelector("img");
@@ -4213,7 +2980,6 @@
       statusText.textContent = "已將本頁內文統一為 " + medSize.toFixed(1) + " pt";
     });
 
-    window.__pdfToWordEngine = { parsePDFFile, generateDocxBytes };
   })();
   </script>
 </body>
